@@ -9,8 +9,8 @@ from uav_sim.integrators.one_step import rk4_step
 from uav_sim.simulacion import simular_lazo_cerrado
 
 # --- Parámetros ---
-H = 0.01            # paso [s]
-T_FINAL = 6.0       # duración [s]
+H = 0.01  # paso [s]
+T_FINAL = 6.0  # duración [s]
 N = int(T_FINAL / H)  # número de pasos
 X0 = np.array([0.0, 0.0])
 Z_REF = 1.0
@@ -27,8 +27,15 @@ for fila in range(4):
     # Columna izquierda: cambia Kp y mantiene Kd fijo.
     kp = CASOS_KP[fila]
     ts, xs, us = simular_lazo_cerrado(
-        rk4_step, drone_1d, control_pd_altura, X0, N, H,
-        z_ref=Z_REF, kp=kp, kd=KD_FIJO,
+        rk4_step,
+        drone_1d,
+        control_pd_altura,
+        X0,
+        N,
+        H,
+        z_ref=Z_REF,
+        kp=kp,
+        kd=KD_FIJO,
     )
 
     z = xs[:, 0]
@@ -36,15 +43,20 @@ for fila in range(4):
     print(f"Kp = {kp:.1f}, Kd = {KD_FIJO:.1f}: overshoot = {overshoot:.2f} %")
 
     axes[fila, 0].plot(ts, z)
-    axes[fila, 0].set_title(
-        f"Kp = {kp}, Kd = {KD_FIJO} | overshoot = {overshoot:.1f} %"
-    )
+    axes[fila, 0].set_title(f"Kp = {kp}, Kd = {KD_FIJO} | overshoot = {overshoot:.1f} %")
 
     # Columna derecha: cambia Kd y mantiene Kp fijo.
     kd = CASOS_KD[fila]
     ts, xs, us = simular_lazo_cerrado(
-        rk4_step, drone_1d, control_pd_altura, X0, N, H,
-        z_ref=Z_REF, kp=KP_FIJO, kd=kd,
+        rk4_step,
+        drone_1d,
+        control_pd_altura,
+        X0,
+        N,
+        H,
+        z_ref=Z_REF,
+        kp=KP_FIJO,
+        kd=kd,
     )
 
     z = xs[:, 0]
@@ -52,9 +64,7 @@ for fila in range(4):
     print(f"Kp = {KP_FIJO:.1f}, Kd = {kd:.1f}: overshoot = {overshoot:.2f} %")
 
     axes[fila, 1].plot(ts, z)
-    axes[fila, 1].set_title(
-        f"Kp = {KP_FIJO}, Kd = {kd} | overshoot = {overshoot:.1f} %"
-    )
+    axes[fila, 1].set_title(f"Kp = {KP_FIJO}, Kd = {kd} | overshoot = {overshoot:.1f} %")
 
     for columna in range(2):
         ax = axes[fila, columna]

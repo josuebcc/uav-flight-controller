@@ -39,9 +39,21 @@ z_ref = 6.0
 theta_ref = 0.0
 
 tiempos, estados, entradas = simular_lazo_cerrado(
-    rk4_step, dron.f, control_pd_altura_actitud, estado_inicial, numero_pasos, paso,
-    z_ref=z_ref, theta_ref=theta_ref, kp_z=kp_z, kd_z=kd_z, kp_th=kp_th, kd_th=kd_th,
-    m=dron.m, g=dron.g, T_max=T_max,
+    rk4_step,
+    dron.f,
+    control_pd_altura_actitud,
+    estado_inicial,
+    numero_pasos,
+    paso,
+    z_ref=z_ref,
+    theta_ref=theta_ref,
+    kp_z=kp_z,
+    kd_z=kd_z,
+    kp_th=kp_th,
+    kd_th=kd_th,
+    m=dron.m,
+    g=dron.g,
+    T_max=T_max,
 )
 tiempos_u = tiempos[:-1]  # N órdenes para N+1 instantes: la orden k actúa entre t_k y t_k+1
 u1, u2 = dron.mixer(entradas[:, 0], entradas[:, 1])  # empuje de cada motor
@@ -135,9 +147,21 @@ z_ref = 5.0
 theta_ref = np.radians(10)
 
 tiempos, estados, entradas = simular_lazo_cerrado(
-    rk4_step, dron.f, control_pd_altura_actitud, estado_inicial, numero_pasos, paso,
-    z_ref=z_ref, theta_ref=theta_ref, kp_z=kp_z, kd_z=kd_z, kp_th=kp_th, kd_th=kd_th,
-    m=dron.m, g=dron.g, T_max=T_max,
+    rk4_step,
+    dron.f,
+    control_pd_altura_actitud,
+    estado_inicial,
+    numero_pasos,
+    paso,
+    z_ref=z_ref,
+    theta_ref=theta_ref,
+    kp_z=kp_z,
+    kd_z=kd_z,
+    kp_th=kp_th,
+    kd_th=kd_th,
+    m=dron.m,
+    g=dron.g,
+    T_max=T_max,
 )
 tiempos_u = tiempos[:-1]
 u1, u2 = dron.mixer(entradas[:, 0], entradas[:, 1])
@@ -227,8 +251,10 @@ ts_medido = tiempos[np.nonzero(fuera)[0][-1] + 1]
 print("\nB · Actitud     Mp [%]   Ts [s]")
 print(f"  Predicho      {mp_predicho:6.2f}   {ts_predicho:5.2f}")
 print(f"  Medido        {mp_medido:6.2f}   {ts_medido:5.2f}")
-print(f"\nB · Bajada de altura: predicha {100 * bajada_predicha:.2f} cm, "
-      f"medida {100 * (z_ref - alturas[-1]):.2f} cm")
+print(
+    f"\nB · Bajada de altura: predicha {100 * bajada_predicha:.2f} cm, "
+    f"medida {100 * (z_ref - alturas[-1]):.2f} cm"
+)
 
 # Mostrar las dos figuras (cada una en su ventana).
 plt.show()
