@@ -41,7 +41,8 @@ def simular_lazo_cerrado(solver, f, control, x0, N, h, **parametros_control):
     """
     ts = np.arange(N + 1) * h
     xs = np.zeros((N + 1, len(x0)))
-    us = np.zeros(N)
+    u0 = np.asarray(control(x0, **parametros_control))  # una llamada para ver la forma de u
+    us = np.zeros((N,) + u0.shape)  # 1D: (N,) como antes · 2D: (N, 2)
     xs[0] = x0
     for k in range(N):
         us[k] = control(xs[k], **parametros_control)  # 1. calcula el empuje con el estado actual
