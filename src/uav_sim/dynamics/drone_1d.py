@@ -14,7 +14,7 @@ import numpy as np
 
 M = 1.0  # masa del dron [kg]
 G = 9.81  # gravedad [m/s²]
-T_MAX = 2.0 * M * G   # empuje máximo de los motores [N]
+T_MAX = 2.0 * M * G  # empuje máximo de los motores [N]
 
 
 def drone_1d(x, u):

@@ -45,5 +45,5 @@ def simular_lazo_cerrado(solver, f, control, x0, N, h, **parametros_control):
     xs[0] = x0
     for k in range(N):
         us[k] = control(xs[k], **parametros_control)  # 1. calcula el empuje con el estado actual
-        xs[k + 1] = solver(f, xs[k], us[k], h)    # 2. un paso con ese u, mantenido durante h
+        xs[k + 1] = solver(f, xs[k], us[k], h)  # 2. un paso con ese u, mantenido durante h
     return ts, xs, us

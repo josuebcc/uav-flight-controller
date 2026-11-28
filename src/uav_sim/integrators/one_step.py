@@ -32,8 +32,8 @@ def heun_step(f, x, u, h):
 
     Orden 2: error local ∝ h³, error global ∝ h².
     """
-    k1 = f(x, u)                    # pendiente al principio
-    k2 = f(x + h * k1, u)           # pendiente al final, en el punto predicho por Euler
+    k1 = f(x, u)  # pendiente al principio
+    k2 = f(x + h * k1, u)  # pendiente al final, en el punto predicho por Euler
     return x + (h / 2) * (k1 + k2)  # corrector: se rehace el paso desde x con la media
 
 
@@ -42,8 +42,8 @@ def rk4_step(f, x, u, h):
 
     Orden 4: error local ∝ h⁵, error global ∝ h⁴.
     """
-    k1 = f(x, u)               # al principio
+    k1 = f(x, u)  # al principio
     k2 = f(x + h / 2 * k1, u)  # en el centro, llegando con k1
     k3 = f(x + h / 2 * k2, u)  # en el centro otra vez, llegando con k2 (mejor estimación)
-    k4 = f(x + h * k3, u)      # al final, llegando con k3 (paso completo)
+    k4 = f(x + h * k3, u)  # al final, llegando con k3 (paso completo)
     return x + (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4)  # las del centro pesan el doble

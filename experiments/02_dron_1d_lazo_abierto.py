@@ -1,7 +1,5 @@
 """Experimento 02: dron 1D en lazo abierto, simulado con RK4."""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -67,9 +65,4 @@ ax_v.legend()
 ax_v.grid(True, alpha=0.2)
 
 fig.tight_layout()
-carpeta = Path(__file__).parent / "salidas"
-carpeta.mkdir(exist_ok=True)
-archivo = carpeta / "02_dron_1d_lazo_abierto.png"
-fig.savefig(archivo, dpi=200)
-print(f"Gráfica guardada en {archivo}")
 plt.show()

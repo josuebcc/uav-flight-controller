@@ -1,7 +1,5 @@
 """Compara Euler, Heun y RK4 con dx/dt = x, cuya solución es x(t) = exp(t)."""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -59,9 +57,5 @@ ax.set_ylabel(f"Error absoluto en t = {TIEMPO_TOTAL:g}")
 ax.grid(True)
 ax.legend()
 
-# 4. Guardar la gráfica junto al experimento y mostrarla.
-carpeta_salida = Path(__file__).parent / "salidas"
-carpeta_salida.mkdir(exist_ok=True)
-fig_convergencia.savefig(carpeta_salida / "01_convergencia.png", dpi=300)
-print(f"Gráfica guardada en {carpeta_salida}")
+# 4. Mostrar la gráfica.
 plt.show()

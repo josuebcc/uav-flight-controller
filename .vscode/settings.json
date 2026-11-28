@@ -5,5 +5,19 @@
     "terminal.integrated.env.linux": {
         "PYTHONPATH": ""
     },
-    "python-envs.defaultEnvManager": "ms-python.python:system"
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "files.exclude": {
+        "**/.git": true,
+        "**/.venv": true,
+        "**/venv": true,
+        "**/.vscode": true,
+        "**/__pycache__": true,
+        "**/.pytest_cache": true,
+        "**/.mypy_cache": true,
+        "**/.ruff_cache": true,
+        "**/.ipynb_checkpoints": true,
+        "**/.eggs": true,
+        "**/*.egg-info": true,
+        "**/.gitkeep": true
+    }
 }

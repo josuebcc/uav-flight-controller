@@ -1,7 +1,5 @@
 """Experimento 03: respuesta de altura con control PD al variar Kp y Kd."""
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -68,9 +66,4 @@ axes[-1, 0].set_xlabel("tiempo [s]")
 axes[-1, 1].set_xlabel("tiempo [s]")
 
 fig.tight_layout()
-carpeta = Path(__file__).parent / "salidas"
-carpeta.mkdir(exist_ok=True)
-archivo = carpeta / "03_dron_1d_lazo_cerrado.png"
-fig.savefig(archivo, dpi=200)
-print(f"Gráfica guardada en {archivo}")
 plt.show()

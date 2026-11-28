@@ -1,5 +1,6 @@
 # Compilación
 build/
+dist/
 install/
 log/
 *.o
@@ -16,6 +17,14 @@ venv/
 .ruff_cache/
 .mypy_cache/
 .ipynb_checkpoints/
+.eggs/
+*.egg-info/
+
+# Cobertura de tests
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 
 # Resultados generados por los experimentos (se regeneran, no se versionan)
 experiments/out/
@@ -44,7 +53,9 @@ DOCUMENTOS/
 
 # Archivos temporales del sistema y del editor
 .DS_Store
+._*
 Thumbs.db
+desktop.ini
 *~
 *.swp
-*.egg-info/
+*.swo
