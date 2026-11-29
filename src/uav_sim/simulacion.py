@@ -27,24 +27,37 @@ def simular(solver, f, x0, us, h):
     return ts, xs
 
 
-def simular_lazo_cerrado(solver, f, control, x0, N, h, **parametros_control):
-    """Simula N pasos en lazo cerrado: u = control(x, **parametros_control).
+def simular_lazo_cerrado(solver, f, control, x0, N, h_control, h_fisica=None, **parametros_control):
+    """Simula N periodos de control en lazo cerrado: u = control(x, **parametros_control).
 
     solver  : integrador (p. ej. rk4_step)
     f       : modelo, f(x, u)
     control : función que recibe el estado x y sus parámetros y devuelve u
     x0      : estado inicial
-    N       : número de pasos
-    h       : paso de integración [s]
+    N       : número de periodos de control
+    h_control : periodo del controlador [s] (u constante durante h_control: ZOH)
+    h_fisica  : paso del integrador [s]; si no se da (None), igual a h_control.
+                Debe caber un número entero de veces en h_control.
     parametros_control : parámetros adicionales del controlador, pasados por nombre
-    Devuelve ts, xs y us (el u aplicado en cada paso, para dibujarlo).
+    Devuelve ts, xs y us (el u aplicado en cada periodo de control, para dibujarlo).
+    El controlador se llama exactamente una vez por periodo de control, como en el
+    firmware: imprescindible si tiene memoria (p. ej. la integral del PID).
     """
-    ts = np.arange(N + 1) * h
+    if h_fisica is None:
+        h_fisica = h_control  # un solo paso de física por periodo de control
+    sub_pasos = round(h_control / h_fisica)  # pasos de física por periodo de control
+    if abs(sub_pasos * h_fisica - h_control) > 1e-12:
+        raise ValueError("h_control debe ser un múltiplo de h_fisica")
+
+    ts = np.arange(N + 1) * h_control
     xs = np.zeros((N + 1, len(x0)))
-    u0 = np.asarray(control(x0, **parametros_control))  # una llamada para ver la forma de u
-    us = np.zeros((N,) + u0.shape)  # 1D: (N,) como antes · 2D: (N, 2)
+    us = []  # lista vacía: se van añadiendo los u de cada periodo de control
     xs[0] = x0
     for k in range(N):
-        us[k] = control(xs[k], **parametros_control)  # 1. calcula el empuje con el estado actual
-        xs[k + 1] = solver(f, xs[k], us[k], h)  # 2. un paso con ese u, mantenido durante h
-    return ts, xs, us
+        u = control(xs[k], **parametros_control)  # 1. una sola llamada por periodo
+        us.append(u)
+        x = xs[k]
+        for _ in range(sub_pasos):  # 2. la física avanza h_control con ese u, a pasos de h_fisica
+            x = solver(f, x, u, h_fisica)
+        xs[k + 1] = x
+    return ts, xs, np.array(us)  # 1D: (N,) · 2D: (N, 2)

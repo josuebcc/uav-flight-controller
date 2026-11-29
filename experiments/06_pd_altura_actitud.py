@@ -10,9 +10,10 @@ from uav_sim.simulacion import simular_lazo_cerrado
 
 # m: masa [kg], J: momento de inercia [kg·m²], r: distancia a cada hélice [m].
 dron = Drone2D(m=1.0, J=0.01, r=0.1)
-paso = 0.01  # calcular el estado cada 0,01 segundos
+h_control = 0.01  # periodo del controlador [s]
+h_fisica = 0.001  # paso de la física [s]
 duracion = 4.0  # simular 4 segundos
-numero_pasos = round(duracion / paso)
+numero_pasos = round(duracion / h_control)
 T_max = 2 * dron.m * dron.g  # empuje máximo de los motores [N]
 
 # GANANCIAS POR ASIGNACIÓN DE POLOS (cuaderno, sección 15)
@@ -44,7 +45,8 @@ tiempos, estados, entradas = simular_lazo_cerrado(
     control_pd_altura_actitud,
     estado_inicial,
     numero_pasos,
-    paso,
+    h_control,
+    h_fisica=h_fisica,
     z_ref=z_ref,
     theta_ref=theta_ref,
     kp_z=kp_z,
@@ -152,7 +154,8 @@ tiempos, estados, entradas = simular_lazo_cerrado(
     control_pd_altura_actitud,
     estado_inicial,
     numero_pasos,
-    paso,
+    h_control,
+    h_fisica=h_fisica,
     z_ref=z_ref,
     theta_ref=theta_ref,
     kp_z=kp_z,

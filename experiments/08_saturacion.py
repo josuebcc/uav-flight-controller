@@ -1,4 +1,4 @@
-"""Experimento 09: saturación del empuje en escalones de altura grandes."""
+"""Experimento 08: saturación del empuje en escalones de altura grandes."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -9,9 +9,10 @@ from uav_sim.integrators.one_step import rk4_step
 from uav_sim.simulacion import simular_lazo_cerrado
 
 dron = Drone2D(m=1.0, J=0.01, r=0.1)
-paso = 0.01  # [s]
+h_control = 0.01  # periodo del controlador [s]
+h_fisica = 0.001  # paso de la física [s]
 duracion = 5.0  # [s]
-numero_pasos = round(duracion / paso)
+numero_pasos = round(duracion / h_control)
 T_max = 2 * dron.m * dron.g  # [N]
 
 # Ganancias (las mismas que en el 06)
@@ -31,7 +32,8 @@ for dz in escalones:
         control_pd_altura_actitud,
         estadoreposo,
         numero_pasos,
-        paso,
+        h_control,
+        h_fisica=h_fisica,
         z_ref=z_ref,
         theta_ref=0.0,
         kp_z=kp_z,

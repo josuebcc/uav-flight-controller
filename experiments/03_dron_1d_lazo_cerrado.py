@@ -9,7 +9,8 @@ from uav_sim.integrators.one_step import rk4_step
 from uav_sim.simulacion import simular_lazo_cerrado
 
 # --- Parámetros ---
-H = 0.01  # paso [s]
+H = 0.01  # periodo del controlador [s]
+H_FISICA = 0.001  # paso de la física [s]
 T_FINAL = 6.0  # duración [s]
 N = int(T_FINAL / H)  # número de pasos
 X0 = np.array([0.0, 0.0])
@@ -33,6 +34,7 @@ for fila in range(4):
         X0,
         N,
         H,
+        h_fisica=H_FISICA,
         z_ref=Z_REF,
         kp=kp,
         kd=KD_FIJO,
@@ -54,6 +56,7 @@ for fila in range(4):
         X0,
         N,
         H,
+        h_fisica=H_FISICA,
         z_ref=Z_REF,
         kp=KP_FIJO,
         kd=kd,
