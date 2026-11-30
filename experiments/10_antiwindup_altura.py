@@ -20,8 +20,8 @@ duracion = 15.0  # [s]
 numero_pasos = round(duracion / h_control)
 T_max = 2 * dron.m * dron.g  # [N]
 
-z_ref = 9  # escalón de 4 m: el PID pide más de T_max y se satura
-estadoreposo = np.array([0.0, 5.0, 0.0, 0.0, 0.0, 0.0])
+z_ref = 1.0  # escalón de 4 m: el PID pide más de T_max y se satura
+estadoreposo = np.array([0.0, 7.0, 0.0, 0.0, 0.0, 0.0])
 
 
 def control_pid_altura(x, z_ref, pid_z, m, g):
