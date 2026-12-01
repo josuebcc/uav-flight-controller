@@ -3,9 +3,9 @@
 Un controlador por eje:
     Eje z (altura)   : PID de altura del 09 → T.
     Eje x (lateral)  : PI de velocidad → θ_ref → PID de actitud de la I4 → τ.
-Escalón de v_ref (0 → 1 m/s) en hover. La pérdida de empuje vertical al inclinarse la
-compensa el feedforward m·g/cos θ (con ff_coseno = False, solo m·g: la tiene que compensar
-la integral del PID de altura).
+Las consignas de altura z_ref y de velocidad horizontal v_ref se aplican desde el
+primer periodo de control. La pérdida de empuje vertical al inclinarse la compensa
+el feedforward m·g/cos θ.
 Otros escenarios: cambia las variables de ESCENARIO y vuelve a ejecutar.
 """
 
@@ -18,11 +18,11 @@ from uav_sim.integrators.one_step import rk4_step
 from uav_sim.simulacion import simular_lazo_cerrado
 
 # ESCENARIO (valor actual · prueba también)
-v_ref = 0  # velocidad horizontal deseada [m/s] · 3: θ_ref se satura más tiempo
-z_ref = 0.5  # altura deseada [m]
-x0 = np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
-d_viento = 0 # aceleración del viento en x [m/s²] · 0.5: la integral la compensa
-m_real = 0.9  # masa del dron real [kg]
+v_objetivo = 1.0  # velocidad horizontal final deseada [m/s] · 3: θ_ref se satura más tiempo
+z_objetivo = 1.0  # altura final deseada [m]
+x0 = np.array([0.0, 5.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
+d_viento = 2  # aceleración del viento en x [m/s²] · 0.5: la integral la compensa
+m_real = 1.5  # masa del dron real [kg]
 J_real = 0.01  # inercia del dron real [kg·m²]
 theta_max = np.radians(20)  # límite de inclinación [rad] · 10°: acelera más despacio
 h_control = 0.01  # periodo del controlador [s]
@@ -32,8 +32,8 @@ duracion = 6.0  # [s]
 dron = Drone2D(m=1.0, J=0.01, r=0.1)  # el que cree el controlador
 dron_real = Drone2D(m=m_real, J=J_real, r=0.1)
 numero_pasos = round(duracion / h_control)
-T_max = 3 * dron.m * dron.g  # [N]
-tau_max = dron.r * T_max / 2  # [N·m]
+T_max = 2 * dron.m * dron.g  # [N]
+tau_max = 3 * dron.r * T_max / 2  # [N·m]
 
 # Ganancias del PI de velocidad: ω_v = 4 rad/s (5 veces más lento que la actitud), ζ = 0,7
 zeta_v, w_v = 0.7, 4.0
@@ -47,7 +47,7 @@ def f_real(x, u):
 
 
 def control_altura(x, z_ref, pid_z, m, g):
-    """Eje z: PID de altura con feedforward m·g/cos θ (o m·g). Devuelve T."""
+    """Eje z: PID de altura con feedforward m·g/cos θ. Devuelve T."""
     _, z, theta, _, z_dot, _ = x
     u_ff = m * g / np.cos(theta)
     return pid_z.actualizar(z_ref, z, z_dot, u_ff=u_ff)  # saturado a [0, T_max]
@@ -84,8 +84,8 @@ t, x, u = simular_lazo_cerrado(
     numero_pasos,
     h_control,
     h_fisica=h_fisica,
-    z_ref=z_ref,
-    v_ref=v_ref,
+    z_ref=z_objetivo,
+    v_ref=v_objetivo,
     pid_z=pid_z,
     pid_v=pid_v,
     pid_th=pid_th,
@@ -94,16 +94,19 @@ t, x, u = simular_lazo_cerrado(
 )
 
 theta_regimen = d_viento / dron.g  # en régimen: −g·θ + d = 0
-print(f"v final : {x[-1, 3]:.3f} m/s (v_ref = {v_ref} m/s)")
+print(f"v final : {x[-1, 3]:.3f} m/s (objetivo: {v_objetivo:.3f} m/s)")
 print(f"θ final : {np.degrees(x[-1, 2]):.2f}°  (predicho d/g = {np.degrees(theta_regimen):.2f}°)")
-print(f"z mínima: {x[:, 1].min():.3f} m · z final: {x[-1, 1]:.3f} m")
+print(f"z mínima: {x[:, 1].min():.3f} m · z final: {x[-1, 1]:.3f} m (objetivo: {z_objetivo:.3f} m)")
+sentido_z = 1.0 if z_objetivo >= x0[1] else -1.0
+sobreimpulso_z = max(0.0, np.max(sentido_z * (x[:, 1] - z_objetivo)))
+print(f"Sobreimpulso de altura: {100 * sobreimpulso_z:.1f} cm")
 
 plt.figure("Cascada de velocidad", figsize=(16, 8))
 
 # Columna 1: eje x (velocidad y la inclinación que la produce)
 plt.subplot(2, 3, 1)
 plt.plot(t, x[:, 3], label="ẋ")
-plt.axhline(v_ref, color="gray", linestyle=":", label="v_ref")
+plt.axhline(v_objetivo, color="gray", linestyle=":", label="v_ref")
 plt.title("Velocidad horizontal")
 plt.xlabel("Tiempo [s]")
 plt.ylabel("ẋ [m/s]")
@@ -124,7 +127,7 @@ plt.grid(True)
 # Columna 2: eje z (altura y empuje)
 plt.subplot(2, 3, 2)
 plt.plot(t, x[:, 1], label="z")
-plt.axhline(z_ref, color="gray", linestyle=":", label="z_ref")
+plt.axhline(z_objetivo, color="gray", linestyle=":", label="z_ref")
 plt.title("Altura")
 plt.xlabel("Tiempo [s]")
 plt.ylabel("z [m]")
