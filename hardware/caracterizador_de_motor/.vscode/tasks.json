@@ -1,0 +1,49 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Configurar Debug",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--preset", "Debug"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Compilar Debug",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "--preset", "Debug"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "Configurar Debug",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Flashear DFU",
+            "type": "process",
+            "command": "dfu-util",
+            "args": [
+                "-a", "0",
+                "-s", "0x08000000:leave",
+                "-D", "${workspaceFolder}/build/Debug/caracterizador_de_motor.bin"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "Compilar Debug",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "runOptions": {
+                "instanceLimit": 1
+            }
+        }
+    ]
+}

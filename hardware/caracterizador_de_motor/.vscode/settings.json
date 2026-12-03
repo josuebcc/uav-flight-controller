@@ -1,0 +1,10 @@
+{
+    "VsCodeTaskButtons.tasks": [
+        {
+            "label": "$(cloud-upload) Flashear DFU",
+            "task": "Flashear DFU",
+            "tooltip": "Compilar Debug y flashear por USB (placa en modo DFU)",
+            "alignment": "left"
+        }
+    ]
+}
