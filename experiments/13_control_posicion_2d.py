@@ -17,9 +17,9 @@ from uav_sim.integrators.one_step import rk4_step
 from uav_sim.simulacion import simular_lazo_cerrado
 
 # ESCENARIO (valor actual · prueba también)
-x_objetivo = 10.0  # posición horizontal objetivo [m] · 5: tramo a v_max y luego frenada
-z_objetivo = 7.0  # altura deseada [m]
-x0 = np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
+x_objetivo = 5.0  # posición horizontal objetivo [m] · 5: tramo a v_max y luego frenada
+z_objetivo = 5.0  # altura deseada [m]
+x0 = np.array([0.0, 2.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
 d_viento = 0.0  # aceleración del viento en x [m/s²] · 0: sin viento (θ = 0 en régimen)
 m_real = 1  # masa del dron real [kg] (el controlador cree 1,0) · 1.0
 J_real = 0.01  # inercia del dron real [kg·m²] (el controlador cree 0,01)

@@ -19,10 +19,10 @@ from uav_sim.simulacion import simular_lazo_cerrado
 
 # ESCENARIO (valor actual · prueba también)
 v_objetivo = 1.0  # velocidad horizontal final deseada [m/s] · 3: θ_ref se satura más tiempo
-z_objetivo = 1.0  # altura final deseada [m]
-x0 = np.array([0.0, 5.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
-d_viento = 2  # aceleración del viento en x [m/s²] · 0.5: la integral la compensa
-m_real = 1.5  # masa del dron real [kg]
+z_objetivo = 3.0  # altura final deseada [m]
+x0 = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])  # [x, z, θ, ẋ, ż, θ̇] · ẋ = −1: frenar
+d_viento = 0  # aceleración del viento en x [m/s²] · 0.5: la integral la compensa
+m_real = 1  # masa del dron real [kg]
 J_real = 0.01  # inercia del dron real [kg·m²]
 theta_max = np.radians(20)  # límite de inclinación [rad] · 10°: acelera más despacio
 h_control = 0.01  # periodo del controlador [s]
@@ -33,7 +33,7 @@ dron = Drone2D(m=1.0, J=0.01, r=0.1)  # el que cree el controlador
 dron_real = Drone2D(m=m_real, J=J_real, r=0.1)
 numero_pasos = round(duracion / h_control)
 T_max = 2 * dron.m * dron.g  # [N]
-tau_max = 3 * dron.r * T_max / 2  # [N·m]
+tau_max =  dron.r * T_max / 2  # [N·m]
 
 # Ganancias del PI de velocidad: ω_v = 4 rad/s (5 veces más lento que la actitud), ζ = 0,7
 zeta_v, w_v = 0.7, 4.0
