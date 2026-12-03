@@ -19,5 +19,6 @@
         "**/.eggs": true,
         "**/*.egg-info": true,
         "**/.gitkeep": true
-    }
+    },
+    "python.testing.cwd": "${workspaceFolder}/simulation"
 }

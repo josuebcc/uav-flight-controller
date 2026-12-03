@@ -1,0 +1,336 @@
+CARACTERIZADOR DE MOTOR
+Guía de montaje del firmware en STM32CubeMX
+
+Objetivo
+Construir desde cero el firmware de banco para la GEPRC GEP-F405-HD V3.
+Primero comprobaremos el reloj y la consola USB. Después configuraremos
+la salida M1 para DShot300 bidireccional y leeremos la velocidad del motor.
+
+Arquitectura elegida
+El firmware usa un bucle principal, temporizadores e interrupciones,
+sin FreeRTOS. Para el futuro lazo de actitud, un temporizador marcará
+un periodo fijo y cada actualización del PID deberá completarse
+antes de la siguiente.
+
+1. Elegir el microcontrolador [confirmado]
+
+- Abrir STM32CubeMX y crear un proyecto desde MCU Selector.
+- Buscar STM32F405RGT6 y seleccionar el encapsulado LQFP64.
+- En la vista de pines, CubeMX lo muestra como STM32F405RGTx.
+
+2. Habilitar el cristal externo [confirmado]
+
+- Ir a Pinout & Configuration > System Core > RCC.
+- En High Speed Clock (HSE), elegir Crystal/Ceramic Resonator.
+- CubeMX asigna PH0 a RCC_OSC_IN y PH1 a RCC_OSC_OUT.
+- El cristal está en la placa. Los 8 MHz están especificados en el
+  target GEPRCF405 de Betaflight con SYSTEM_HSE_MHZ 8.
+- Abrir Clock Configuration. En el recuadro Input frequency situado
+  a la izquierda de HSE, sustituir 25 por 8 y pulsar Enter.
+
+3. Usar HSE como entrada de la PLL [confirmado]
+
+- En Main PLL, poner /M en /8.
+- En PLL Source Mux, marcar HSE (el círculo inferior).
+- La entrada de la PLL queda a 1 MHz (8 MHz / 8).
+- En este punto SYSCLK sigue a 16 MHz porque System Clock Mux aún
+  tiene seleccionado HSI. El paso 4 cambia esa selección a PLLCLK.
+
+4. Seleccionar el reloj de sistema de 168 MHz [confirmado]
+
+- En Main PLL, poner xN en 336 y /P en /2.
+- A la derecha, poner APB1 Prescaler en /4 y APB2 Prescaler en /2.
+  El AHB Prescaler debe estar en /1.
+- En System Clock Mux, marcar PLLCLK (el tercer círculo).
+- La captura confirma SYSCLK y HCLK a 168 MHz, PCLK1 a 42 MHz y
+  PCLK2 a 84 MHz. APB2 Timer clocks marca 168 MHz para TIM1.
+- Cálculo de SYSCLK en MHz: 8 / 8 x 336 / 2 = 168.
+- La configuración reproduce los relojes del firmware de banco
+  que ya se probó en esta placa.
+
+5. Habilitar el periférico USB y su reloj [confirmado]
+
+- Ir a Pinout & Configuration > Connectivity > USB_OTG_FS.
+- Seleccionar Device Only (dispositivo USB conectado al PC).
+- Dejar Activate_VBUS y Activate_SOF desactivados. PA9 queda
+  disponible para M2. Los datos USB usan PA11 (DM) y PA12 (DP).
+- La captura confirma Device_Only, PA11 y PA12 asignados al USB,
+  PA9 libre y ambas casillas desactivadas.
+- Si CubeMX ofrece resolver los relojes automáticamente, pulsar No
+  para elegir /Q a mano y conservar el resto de ajustes. El valor
+  de 84 MHz en rosa corresponde a 336 MHz / 4.
+- Volver a Clock Configuration y poner /Q en /7. La rama
+  de 48 MHz clocks debe marcar 48 (336 MHz / 7). Si CubeMX
+  ajusta /Q automáticamente, comprobar que quede en /7.
+- La captura confirma /Q en /7, el reloj USB a 48 MHz y SYSCLK
+  a 168 MHz. El aviso de relojes ha desaparecido.
+
+6. Configurar el puerto serie virtual USB CDC [confirmado en CubeMX]
+
+- Ir a Pinout & Configuration > Middleware and Software Packs
+  > USB_DEVICE.
+- En Class For FS IP, elegir Communication Device Class
+  (Virtual Port Com).
+- La captura confirma CDC para USB Full Speed.
+- Para la primera prueba, con la controladora alimentada solo por
+  USB-C y la fuente del ESC apagada, poner USBD_SELF_POWERED en
+  Disabled en Parameter Settings. Este ajuste
+  declara al PC que la controladora se alimenta por el bus USB.
+- El proyecto generado confirma USBD_SELF_POWERED=0 y que la
+  interrupción USB OTG FS está habilitada.
+- CDC es la clase USB que presenta el STM32 al PC como un puerto
+  serie virtual. En Ubuntu esperamos un /dev/ttyACM* cuando el
+  firmware se compile, se grabe y arranque correctamente.
+
+7. Preparar el proyecto CMake para VS Code [confirmado en CubeMX]
+
+- Abrir Project Manager > Project.
+- En Project Name, escribir caracterizador_de_motor.
+- En Project Location, elegir la carpeta existente
+  hardware/
+  CubeMX creará dentro una carpeta con el nombre del proyecto.
+- En Toolchain / IDE, seleccionar CMake. En Default Compiler/Linker,
+  si aparece ese campo, elegir GCC.
+- La captura confirma nombre, ubicación, CMake y GCC. Application
+  Structure está en Advanced y Do not generate the main() está
+  desmarcado. CubeMX muestra el paquete STM32Cube FW_F4 V1.28.3.
+
+8. Generar los archivos de arranque [confirmado]
+
+- Con los campos del paso 7 completos, pulsar Generate Code.
+- Si CubeMX indica que falta STM32Cube FW_F4 V1.28.3 o alguna de
+  sus dependencias, pulsar Yes para descargarlas al repositorio
+  local de CubeMX. El paquete proporciona las bibliotecas de ST
+  que se usan para generar el proyecto, incluida la del USB.
+- Cuando termine, abrir la carpeta generada. En su raíz deben
+  aparecer caracterizador_de_motor.ioc y CMakeLists.txt. El código
+  de arranque de la aplicación queda en Core/Src/main.c.
+- El archivo .ioc guarda la configuración de CubeMX. CMakeLists.txt
+  indica cómo compilar el firmware. Abriremos esa carpeta en VS Code.
+- Se han comprobado el .ioc, CMakeLists.txt, CMakePresets.json y
+  Core/Src/main.c. main() llama a MX_USB_DEVICE_Init().
+
+9. Compilar la primera versión en VS Code [confirmado]
+
+- Abrir la subcarpeta caracterizador_de_motor, la que contiene
+  CMakeLists.txt, como carpeta de trabajo de VS Code.
+- Abrir la paleta con Ctrl+Mayús+P. Ejecutar CMake: Select Configure
+  Preset y elegir Debug. Después ejecutar CMake: Build.
+- Desde el terminal integrado, los pasos equivalentes son:
+  cmake --preset Debug
+  cmake --build --preset Debug
+- El archivo esperado es build/Debug/caracterizador_de_motor.elf.
+- VS Code terminó con código 0. Ninja indicó que los archivos ya
+  estaban al día. El ELF ARM tiene la tabla de vectores en 0x08000000.
+
+10. Preparar la grabación por DFU [confirmado]
+
+- Desde el terminal de VS Code, en la raíz del proyecto, convertir
+  el ELF en una imagen binaria para dfu-util:
+  arm-none-eabi-objcopy -O binary build/Debug/caracterizador_de_motor.elf build/Debug/caracterizador_de_motor.bin
+- Con la fuente del ESC apagada, desconectar el USB-C. Mantener
+  pulsado BOOT mientras se vuelve a conectar el USB-C y luego soltar.
+- Ejecutar dfu-util -l -d 0483:df11. Debe aparecer Internal Flash
+  en alt=0, con dirección inicial 0x08000000.
+- DFU significa Device Firmware Upgrade. Con BOOT, el STM32
+  arranca en el cargador de fábrica, que permite programarlo por USB.
+- -l lista los dispositivos y destinos DFU. -d 0483:df11 filtra por
+  el identificador USB de ese cargador. Las cuatro líneas de la
+  captura corresponden a una misma placa y a cuatro destinos.
+- La salida confirma Internal Flash en alt=0 y 0x08000000. Los
+  demás destinos de la captura son Option Bytes (alt=1), OTP
+  Memory (alt=2) y Device Feature (alt=3).
+- Se ha comprobado el binario generado de 27 876 bytes.
+
+11. Grabar el firmware y comprobar USB CDC [confirmado en Ubuntu]
+
+- Con la fuente del ESC apagada y la controladora en DFU, ejecutar
+  desde la raíz del proyecto:
+  dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/Debug/caracterizador_de_motor.bin
+- Si hay varios STM32 en DFU, añadir -S con el número de serie
+  que mostró el listado del paso 10. -a 0 selecciona la flash
+  interna y :leave solicita salir de DFU al acabar la escritura.
+- La grabación sustituye el programa actual de la controladora.
+  Esperar a que dfu-util muestre Download done o File downloaded
+  successfully. Si hace falta reiniciar, reconectar el USB-C sin
+  pulsar BOOT.
+- Ejecutar lsusb -d 0483:5740 y ls -l /dev/ttyACM* para verificar
+  que arranca el USB CDC y aparece el puerto serie de Ubuntu.
+- dfu-util 0.11 grabó los 27 876 bytes. Avisó del sufijo ausente
+  en el .bin y limpió el error inicial antes de escribir.
+- Ubuntu detectó 0483:5740 (STM32 Virtual ComPort). udev confirmó
+  que /dev/ttyACM0 pertenece a ese dispositivo y usa cdc_acm.
+
+12. Primera integración de DShot300 [versión anterior]
+
+- Copiar dshot.c, dshot.h y dshot_protocol.c del banco anterior a
+  lib/dshot. El proyecto de CMake los compila en libdshot.a.
+- Añadir #include "dshot.h" y dshot_init() en las secciones
+  USER CODE de main.c. La inicialización deja M1 en alta impedancia.
+- La biblioteca se encarga de TIM1, canal 1, y PA8 (M1, patilla 41,
+  función AF1). Toma como base los 168 MHz verificados en el árbol
+  de reloj de CubeMX. TIM1 queda bajo control de la biblioteca.
+- Desde la aplicación, dshot_exchange(0, &erpm) envía la consigna
+  de parada y lee la respuesta. El valor se actualiza al recibir
+  DSHOT_ERPM. La llamada espera a que termine el intercambio.
+- Se ha verificado el enlace con el preset Debug. La prueba con
+  el ESC del proyecto nuevo queda pendiente.
+- Procedencia de lib/dshot: código del banco escrito con ayuda de
+  IA y probado allí con la GEPRC y Bluejay. El código de Betaflight
+  es una referencia externa para una posible adaptación.
+- Esta integración se sustituyó por el controlador de ESC Bench.
+  Los pasos de la versión actual están en el apartado 13.
+
+Protocolo e implementación de referencia
+
+- DShot300 transmite 300 000 bits/s. Cada bit dura 3,33 us, y una
+  trama de mando contiene 16 bits: 11 de valor, 1 de solicitud de
+  telemetría y 4 de comprobación. El ancho del pulso distingue 0 y 1.
+- En modo bidireccional, el STM32 envía la trama invertida y luego
+  escucha en M1. La respuesta del ESC permite calcular las eRPM.
+- Los valores 100 y 200 de los ensayos son consignas DShot crudas,
+  dentro del intervalo de mando 48 a 2047. Ambos viajan a 300 kbit/s.
+- Para registrar eRPM, tensión y corriente en el mismo ensayo,
+  usar DShot para eRPM y el ADC del STM32 para VBAT en PC1 y CUR
+  en PC0. CUR mide la corriente total del ESC 4 en 1. Para usar las
+  lecturas en voltios y amperios, calibrar el ADC con una referencia.
+- EDT define tramas separadas de eRPM, tensión y corriente. El
+  código de Bluejay 0.19 carece de tramas de tensión y corriente.
+- Cadencia comprobada en el banco anterior: una petición DShot
+  por milisegundo. En el escalón largo 100 a 200
+  (dshot-step-20261202-231303-991751.csv), se registraron 54 muestras
+  válidas en los primeros 62 ms y 1992 en los 2000 ms a mando 200.
+  La mayor separación tras el escalón fue de 3 ms. Durante el
+  tramo a mando 100 hubo una separación de 106 ms entre muestras.
+  Para ajustar la constante de tiempo, conservar las marcas del
+  reloj y distinguir las respuestas perdidas del valor cero.
+
+Posible adaptación de Betaflight 4.5.1
+
+- Reutilizar la lógica de prepareDshotPacket (trama), loadDmaBufferDshot
+  (anchos de salida) y decodeTelemetryPacket (respuesta capturada).
+- Adaptar el acceso de Betaflight a timer, DMA, GPIO e interrupciones
+  al STM32F405 del proyecto. Usar su ruta por temporizador para un
+  motor: M1, PA8, TIM1_CH1, DShot300 bidireccional.
+- Al completar el envío por DMA, pasar el mismo canal a captura de
+  flancos y entregar la respuesta al decodificador. Mantener la
+  interfaz de aplicación que devuelve eRPM y el estado de recepción.
+- Validar por USB con consigna cero y un contador de respuestas
+  válidas antes de realizar un ensayo con giro. Si se importa el
+  código de Betaflight, conservar sus avisos de licencia GPL.
+
+Ejemplos externos revisados
+
+- FDCL publica un proyecto CubeMX/CubeIDE con .ioc para el
+  STM32F405RGT6 y Bluejay. Usa DShot600 y TIM5 en PA0–PA3. Su
+  main.c contiene el envío y la decodificación de eRPM en la misma
+  línea. La recepción usa muestreo por CPU. Su configuración sirve
+  como ejemplo para adaptar M1 a PA8/TIM1_CH1 y DShot300.
+- El repositorio de FDCL no muestra licencia general para el
+  proyecto ni acredita un port directo de Betaflight.
+- Auditoría del ejemplo FDCL (commit 7291cf9): la recepción depende
+  de retardos por instrucciones C y el bucle ignora su estado de
+  timeout. El decodificador pasa un char a strcpy como destino de
+  etiquetas, lo que escribe fuera del espacio reservado.
+- FDCL envía mandos 80, 95, 110 y 125 tras el arranque. Su cálculo
+  de RPM divide por 7; el rotor de 12 polos de este banco requiere
+  dividir eRPM por 6. El .ioc queda como referencia de configuración.
+- El autor de INAV BiDShot documenta un port desde Betaflight
+  probado en un F405 con Bluejay. Se construye como parte de INAV.
+- stm32_hal_dshot incluye un proyecto .ioc para STM32F411 y código
+  MIT para enviar DShot150/300/600 con HAL, PWM y DMA. Implementa
+  solo la salida de mando. Para eRPM requiere el cambio a entrada,
+  la captura de la respuesta y su decodificación.
+- ESC Bench (sergegrin, revisión 9372124, GPL-2.0 o posterior)
+  publica un controlador C para un motor en STM32F401/F411.
+  Su versión F4 usa TIM1_CH2 y DMA2 para emitir y capturar flancos.
+  App/dshot_decode.c decodifica GCR, CRC y eRPM por separado.
+  Las pruebas host originales pasaron, incluidos los 4096 valores
+  de prueba en seis temporizaciones. La adaptación al F405 está
+  en el apartado 13. La prueba física queda pendiente.
+- El .ioc se ocupa de la inicialización de nuestro STM32. Se puede
+  usar un controlador externo aunque no publique su propio .ioc.
+
+Aplicación de ESC Bench
+
+- Copia original instalada en ~/Desktop/ESC_bench,
+  revisión 9372124. La aplicación ofrece gráficos en vivo y permite
+  repetir escalones de mando desde la pestaña Test. Guarda cada
+  ensayo en CSV y JSON y permite superponer resultados.
+- Para abrir el simulador, ejecutar este comando en la terminal:
+
+  ~/Desktop/ESC_bench/.venv/bin/python ~/Desktop/ESC_bench/abrir-simulador.py
+
+  El único puerto es SIM. Pulsar Connect y ARM, abrir Test y
+  ejecutar Spin-up. Los ensayos simulados se guardan en
+  ~/Desktop/ESC_bench/app/data/sim-runs.
+- Prueba en Ubuntu completada con un escalón simulado de 8 % a
+  15 %. Se obtuvo una curva de RPM, una medida del tiempo de
+  subida y los dos archivos de ensayo. Son datos del simulador.
+- Para abrir la aplicación en modo serie normal, ejecutar:
+
+  ~/Desktop/ESC_bench/.venv/bin/python ~/Desktop/ESC_bench/app/main.py
+
+- El USB CDC del proyecto ya se ha comprobado. Para conectar esta
+  aplicación hay que añadir al firmware el protocolo binario ESC
+  Bench v2 sobre CDC. Las tramas TELEM llevan marcas de tiempo
+  del STM32, consigna y eRPM. En Settings, configurar 12 polos
+  para convertir eRPM a RPM mecánicas. La tensión y la corriente
+  procederían del ADC de la placa una vez calibrado.
+
+13. Integrar el DShot bidireccional de ESC Bench
+
+- En lib/dshot están el controlador F4 y el decodificador de
+  sergegrin, revisión 9372124, con su licencia GPL-2.0 o posterior.
+  CMake compila el controlador, el decodificador y timebase.c.
+- El original usaba PA9/TIM1_CH2. En la GEPRC, M1 es PA8, AF1,
+  TIM1_CH1. El pin está definido en lib/dshot/dshot_board.h.
+  Al transmitir el canal se usa como salida PWM. Al terminar el
+  envío pasa a entrada para capturar los flancos del ESC.
+- TIM1 gobierna el pulso del bit y la captura. El envío usa
+  TIM1_UP y DMA2 Stream 5 Channel 6 hacia CCR1. La recepción
+  usa TIM1_CH1 y DMA2 Stream 1 Channel 6 desde CCR1. TIM2
+  inicia un intercambio cada 1 ms. TIM5 cuenta microsegundos.
+- El .ioc genera la configuración de los relojes y del USB CDC.
+  El controlador DShot configura PA8, TIM1, TIM2, TIM5, DMA e
+  interrupciones desde C. Se puede dejar TIM1 desactivado en
+  CubeMX y compilar con el .ioc actual.
+- Si se quiere reflejar M1 en el mapa de CubeMX y detectar
+  conflictos de pines, se puede marcar Timers > TIM1 > Channel 1
+  > PWM Generation CH1. Confirmar PA8, seleccionar reloj interno
+  y pull-up. Mantener libres TIM2, TIM5 y los streams DMA de DShot.
+  Dejar las IRQ del controlador a cargo del código C.
+- CubeMX puede marcar TIM1 en amarillo porque USB FS usa PA11
+  (también TIM1_CH4) y PA12 (también la entrada de reloj externo
+  TIM1_ETR). M1 usa CH1 en PA8 con reloj interno. Mantener el
+  USB activo y dejar Channel 4 deshabilitado.
+- main.c arranca el contador y DShot300 bidireccional con mando
+  inicial cero. dshot_poll guarda la última trama procesada
+  en dshot_last_result. La comunicación USB CDC sigue disponible
+  para añadir una lectura sencilla de ese resultado.
+- Debug y Release compilaron y enlazaron para el STM32F405.
+  El decodificador pasó las pruebas host de ESC Bench. Queda
+  validar en la placa que responde el ESC con mando cero.
+
+Próxima etapa
+
+- Añadir una consulta USB de estado para comprobar eRPM y
+  respuestas válidas con el ESC en reposo.
+
+Referencias del proyecto
+
+- mapeo-pines-gep-f405-hd-v3.pdf, en esta misma carpeta.
+- Firmware de banco anterior: ~/Desktop/stm32f405-dshot-bench/src/board.c
+- Código DShot del banco: ~/Desktop/stm32f405-dshot-bench/src
+- Protocolo DShot: https://betaflight.com/docs/development/API/Dshot
+- Tramas en Betaflight 4.5.1: https://github.com/betaflight/betaflight/blob/4.5.1/src/main/drivers/dshot.c
+- Controlador DShot STM32 de Betaflight 4.5.1: https://github.com/betaflight/betaflight/blob/4.5.1/src/main/drivers/stm32/pwm_output_dshot.c
+- Decodificación DShot por temporizador en Betaflight: https://github.com/betaflight/betaflight/blob/4.5.1/src/main/drivers/pwm_output_dshot_shared.c#L149
+- Target de la placa en Betaflight: https://support.betaflight.com/targets/GEPRCF405
+- Ejemplo CubeMX del FDCL: https://github.com/fdcl-gwu/bdshot-motor-control/tree/main/DShot600_v1
+- Port Betaflight a INAV: https://github.com/halfmanbear/inav-BiDShot-port
+- Ejemplo HAL y CubeMX de transmisión DShot: https://github.com/mokhwasomssi/stm32_hal_dshot
+- Código original de ESC Bench: https://github.com/sergegrin/ESC_bench/tree/9372124bf6e3cb8c27f7736c8ebf7c28d9589403/firmware/App
+- Tabla de peticiones DMA2 del STM32F405: https://www.st.com/resource/en/reference_manual/rm0090-stm32f407-advanced-armbased-32bit-mcus-stmicroelectronics.pdf#page=311
+- Aplicación y guía de ESC Bench: https://github.com/sergegrin/ESC_bench/blob/9372124bf6e3cb8c27f7736c8ebf7c28d9589403/README.md
+- Protocolo USB de ESC Bench: https://github.com/sergegrin/ESC_bench/blob/9372124bf6e3cb8c27f7736c8ebf7c28d9589403/protocol/PROTOCOL.md
