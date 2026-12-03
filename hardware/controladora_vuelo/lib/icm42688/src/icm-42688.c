@@ -11,6 +11,8 @@
 #define RESET_DONE_MASK           0x10U
 #define DATA_READY_MASK           0x08U
 #define REGISTER_STARTUP_MS       2U
+#define ID_PROBE_ATTEMPTS         5U
+#define ID_PROBE_INTERVAL_MS      5U
 #define SENSOR_STARTUP_MS         50U
 #define SENSOR_STARTUP_TIMEOUT_MS 100U
 #define READY_POLL_MS             5U
@@ -37,25 +39,45 @@ static int read_register(icm42688_t *dev, uint8_t reg, uint8_t *value) {
     return dev->bus.read(reg, value, 1);
 }
 
+static int detect_device(icm42688_t *dev)
+{
+    for (unsigned int attempt = 0; attempt < ID_PROBE_ATTEMPTS; ++attempt) {
+        uint8_t id;
+        const int result = read_register(dev, WHO_AM_I_REG, &id);
+        if (result == 0) {
+            dev->who_am_i = id;
+            dev->id_read_result = result;
+            if (id == ICM42688_DEVICE_ID) {
+                return ICM42688_OK;
+            }
+        } else if (dev->id_read_result != 0) {
+            dev->id_read_result = result;
+        }
+        if (attempt + 1U < ID_PROBE_ATTEMPTS) {
+            HAL_Delay(ID_PROBE_INTERVAL_MS);
+        }
+    }
+    return dev->id_read_result == 0 ? ICM42688_ERR_ID : ICM42688_ERR_READ;
+}
+
 int icm42688_init(icm42688_t *dev) {
-    if (!dev || !dev->bus.read || !dev->bus.write) {
+    if (!dev) {
+        return ICM42688_ERR_ARG;
+    }
+    dev->who_am_i = 0;
+    dev->id_read_result = ICM42688_ERR_ARG;
+    if (!dev->bus.read || !dev->bus.write) {
         return ICM42688_ERR_ARG;
     }
 
-    uint8_t who_am_i = 0;
     uint8_t status = 0;
 
     /* Also cover the >=1 ms register-access startup time after power-on. */
     HAL_Delay(REGISTER_STARTUP_MS);
 
-    /* Read device ID */
-    if (read_register(dev, WHO_AM_I_REG, &who_am_i) != 0) {
-        return ICM42688_ERR_READ;
-    }
-
-    /* Verify device ID */
-    if(who_am_i != 0x47){
-        return ICM42688_ERR_ID;
+    const int probe_result = detect_device(dev);
+    if (probe_result != ICM42688_OK) {
+        return probe_result;
     }
 
     /* Reset device */
@@ -93,6 +115,18 @@ int icm42688_init(icm42688_t *dev) {
         }
         HAL_Delay(READY_POLL_MS);
     }
+}
+
+int icm42688_data_ready(icm42688_t *dev, bool *ready) {
+    if (!dev || !dev->bus.read || !ready) {
+        return ICM42688_ERR_ARG;
+    }
+    uint8_t status;
+    if (read_register(dev, ICM42688_REG_INT_STATUS, &status) != 0) {
+        return ICM42688_ERR_READ;
+    }
+    *ready = (status & DATA_READY_MASK) != 0U;
+    return ICM42688_OK;
 }
 
 int icm42688_read_temp(icm42688_t *dev, int16_t *temp) {

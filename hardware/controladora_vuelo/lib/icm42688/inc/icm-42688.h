@@ -14,6 +14,7 @@
 /* Device Configuration */
 #define ICM_42688_I2C_ADDRESS    0x68    /**< Default I2C address */
 #define WHO_AM_I_REG             0x75    /**< Device identification register */
+#define ICM42688_DEVICE_ID       0x47U
 #define ICM42688_REG_DEVICE_CONFIG 0x11  /**< Device configuration register */
 #define ICM42688_PWR_MGMT0       0x4E    /**< Power management register */
 #define ICM42688_REG_INT_STATUS  0x2D    /**< Interrupt status, cleared on read */
@@ -79,6 +80,8 @@ typedef struct {
  */
 typedef struct {
     icm42688_bus_t bus; /**< Communication bus interface */
+    uint8_t who_am_i;  /**< Last identification byte read during initialization */
+    int id_read_result; /**< Bus result for the reported identification byte */
 } icm42688_t;
 
 /**
@@ -86,13 +89,16 @@ typedef struct {
  * @details Call from normal application context after bus/peripheral setup.
  *          Both bus callbacks (read, write) are required. HAL/SysTick must
  *          be initialized and running; delays use HAL_Delay directly.
- *          Waits 2 ms after reset and at least 50 ms after sensor enable,
+ *          Retries device identification, then waits 2 ms after reset and at least 50 ms after sensor enable,
  *          then polls DATA_RDY with up to 100 ms of programmed startup waits.
  *          Bus transaction time is additional. Reads clear INT_STATUS bits.
  * @param dev Pointer to sensor context
  * @return 0 on success, negative value on error
  */
 int icm42688_init(icm42688_t *dev);
+
+/** Read and clear the sensor status, returning whether new sensor data is ready. */
+int icm42688_data_ready(icm42688_t *dev, bool *ready);
 
 /**
  * @brief Read all sensor data (accelerometer, gyroscope, temperature)

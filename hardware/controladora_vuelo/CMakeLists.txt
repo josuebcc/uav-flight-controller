@@ -46,6 +46,14 @@ add_library(dshot STATIC
 target_include_directories(dshot PUBLIC lib/dshot)
 target_link_libraries(dshot PRIVATE stm32cubemx)
 
+# x-io Fusion v1.3.4 (MIT), upstream commit 1c688c3e924e22b3173c4475b334a9f2cf48f551.
+add_subdirectory(lib/fusion)
+target_link_libraries(Fusion PUBLIC m)
+
+# Infineon sensor-xensiv-dps3xx release-v2.0.0 (Apache-2.0), core-lib release-v1.6.0 headers.
+add_library(dps310 STATIC lib/dps310/xensiv_dps3xx.c)
+target_include_directories(dps310 PUBLIC lib/dps310 lib/dps310/core-lib)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
@@ -76,6 +84,11 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
     dshot
+    Fusion
+    dps310
 
     # Add user defined libraries
 )
+
+# Enable floating-point formatting for the USB orientation telemetry.
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "LINKER:-u,_printf_float")

@@ -106,6 +106,8 @@ typedef struct {
 ```c
 typedef struct {
     icm42688_bus_t bus; /**< Communication bus interface */
+    uint8_t who_am_i;  /**< Last identification byte read during initialization */
+    int id_read_result; /**< Bus result for the reported identification byte */
 } icm42688_t;
 ```
 
@@ -124,8 +126,9 @@ typedef struct {
   - `-6`: DATA_RDY did not appear during startup polling
 
 Call this function from normal application context after HAL, SysTick and the bus
-have been initialized. It waits 2 ms before the first register access, checks
-WHO_AM_I, writes reset, waits 2 ms and verifies RESET_DONE in INT_STATUS.
+have been initialized. It waits 2 ms before the first register access and
+tries WHO_AM_I up to five times at 5 ms intervals. Once it reads `0x47`, it
+writes reset, waits 2 ms and verifies RESET_DONE in INT_STATUS.
 It then enables the sensors, waits 50 ms and polls DATA_RDY every 5 ms, up to
 100 ms of programmed waits after enable. Bus transaction time is additional.
 Reading INT_STATUS clears its flags; initialization consumes these status flags.
