@@ -16,6 +16,13 @@
 #define SENSOR_STARTUP_MS         50U
 #define SENSOR_STARTUP_TIMEOUT_MS 100U
 #define READY_POLL_MS             5U
+/* INT1 configuration, as in Betaflight's ICM-426xx driver. */
+#define INT1_PULSED_PP_HIGH       0x03U  /* INT_CONFIG: pulsed, push-pull, active high */
+#define INT_ASYNC_RESET_MASK      0x10U  /* INT_CONFIG1: must be cleared for INT1 to work */
+#define UI_DRDY_INT1_EN           0x08U  /* INT_SOURCE0: data ready on INT1 */
+/* Sensitivities at the reset full-scale ranges (±16 g, ±2000 dps). */
+#define ACCEL_LSB_PER_G           2048.0f
+#define GYRO_LSB_PER_DPS          16.4f
 
 /**
  * @brief Write single register
@@ -117,6 +124,27 @@ int icm42688_init(icm42688_t *dev) {
     }
 }
 
+int icm42688_enable_data_ready_int(icm42688_t *dev) {
+    if (!dev || !dev->bus.read || !dev->bus.write) {
+        return ICM42688_ERR_ARG;
+    }
+    if (write_register(dev, ICM42688_REG_INT_CONFIG, INT1_PULSED_PP_HIGH) != 0) {
+        return ICM42688_ERR_WRITE;
+    }
+    uint8_t config1;
+    if (read_register(dev, ICM42688_REG_INT_CONFIG1, &config1) != 0) {
+        return ICM42688_ERR_READ;
+    }
+    if (write_register(dev, ICM42688_REG_INT_CONFIG1, (uint8_t)(config1 & ~INT_ASYNC_RESET_MASK)) != 0) {
+        return ICM42688_ERR_WRITE;
+    }
+    /* Route only the data-ready event to INT1 (replaces the reset-done default). */
+    if (write_register(dev, ICM42688_REG_INT_SOURCE0, UI_DRDY_INT1_EN) != 0) {
+        return ICM42688_ERR_WRITE;
+    }
+    return ICM42688_OK;
+}
+
 int icm42688_data_ready(icm42688_t *dev, bool *ready) {
     if (!dev || !dev->bus.read || !ready) {
         return ICM42688_ERR_ARG;
@@ -183,3 +211,20 @@ int icm42688_read_all(icm42688_t *dev, icm42688_data_t *data) {
     return 0;
 }
 
+int icm42688_read_scaled(icm42688_t *dev, icm42688_scaled_t *data) {
+    if (!data) return ICM42688_ERR_ARG;
+
+    icm42688_data_t raw;
+    const int result = icm42688_read_all(dev, &raw);
+    if (result != ICM42688_OK) return result;
+
+    data->accel_g[0] = raw.accel_x / ACCEL_LSB_PER_G;
+    data->accel_g[1] = raw.accel_y / ACCEL_LSB_PER_G;
+    data->accel_g[2] = raw.accel_z / ACCEL_LSB_PER_G;
+
+    data->gyro_dps[0] = raw.gyro_x / GYRO_LSB_PER_DPS;
+    data->gyro_dps[1] = raw.gyro_y / GYRO_LSB_PER_DPS;
+    data->gyro_dps[2] = raw.gyro_z / GYRO_LSB_PER_DPS;
+
+    return ICM42688_OK;
+}

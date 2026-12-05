@@ -59,9 +59,13 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
+# Código propio: cualquier controller/*.c se compila sin tocar este fichero.
+file(GLOB CONTROLLER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/controller/*.c)
+
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    ${CONTROLLER_SOURCES}
     lib/icm42688/src/icm-42688.c
     lib/icm42688/src/spi_driver.c
 )
@@ -69,6 +73,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    controller
     lib/icm42688/inc
 )
 

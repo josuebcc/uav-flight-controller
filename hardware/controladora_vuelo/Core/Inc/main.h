@@ -57,6 +57,9 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define GYRO_INT_Pin GPIO_PIN_3
+#define GYRO_INT_GPIO_Port GPIOC
+#define GYRO_INT_EXTI_IRQn EXTI3_IRQn
 #define GYRO_CS_Pin GPIO_PIN_15
 #define GYRO_CS_GPIO_Port GPIOA
 

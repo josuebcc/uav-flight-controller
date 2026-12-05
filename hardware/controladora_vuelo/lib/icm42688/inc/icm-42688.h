@@ -27,7 +27,8 @@ enum {
     ICM42688_ERR_ID = -3,
     ICM42688_ERR_POWER = -4,
     ICM42688_ERR_RESET = -5,
-    ICM42688_ERR_READY_TIMEOUT = -6
+    ICM42688_ERR_READY_TIMEOUT = -6,
+    ICM42688_ERR_WRITE = -7
 };
 
 /* Temperature Data Registers */
@@ -54,6 +55,16 @@ enum {
 #define ICM42688_REG_ACCEL_CONFIG0 0x50  /**< Accelerometer configuration */
 #define ICM42688_REG_GYRO_CONFIG0  0x4F  /**< Gyroscope configuration */
 
+/* Interrupt Registers (User Bank 0) */
+#define ICM42688_REG_INT_CONFIG    0x14  /**< INT1/INT2 pin mode, drive and polarity */
+#define ICM42688_REG_INT_CONFIG1   0x64  /**< Interrupt pulse and reset configuration */
+#define ICM42688_REG_INT_SOURCE0   0x65  /**< Events routed to INT1 */
+
+/* The driver keeps the reset configuration: 1 kHz output data rate,
+ * ±16 g accelerometer range and ±2000 dps gyroscope range. */
+#define ICM42688_ODR_HZ          1000.0f  /**< Output data rate */
+#define ICM42688_GYRO_RANGE_DPS  2000.0f  /**< Gyroscope full-scale range */
+
 /**
  * @brief Sensor data structure
  */
@@ -66,6 +77,14 @@ typedef struct {
     int16_t gyro_z;     /**< Gyroscope Z-axis data */
     int16_t temp;       /**< Temperature data */
 } icm42688_data_t;
+
+/**
+ * @brief Sensor data in physical units
+ */
+typedef struct {
+    float accel_g[3];   /**< Acceleration x, y, z in g */
+    float gyro_dps[3];  /**< Angular rate x, y, z in degrees per second */
+} icm42688_scaled_t;
 
 /**
  * @brief Communication bus abstraction structure
@@ -97,6 +116,15 @@ typedef struct {
  */
 int icm42688_init(icm42688_t *dev);
 
+/**
+ * @brief Enable the data-ready interrupt on the INT1 pin
+ * @details INT1 becomes a pulsed, push-pull, active-high output: every new
+ *          sample produces a rising edge. Call after icm42688_init().
+ * @param dev Pointer to sensor context
+ * @return 0 on success, negative value on error
+ */
+int icm42688_enable_data_ready_int(icm42688_t *dev);
+
 /** Read and clear the sensor status, returning whether new sensor data is ready. */
 int icm42688_data_ready(icm42688_t *dev, bool *ready);
 
@@ -107,6 +135,14 @@ int icm42688_data_ready(icm42688_t *dev, bool *ready);
  * @return 0 on success, negative value on error
  */
 int icm42688_read_all(icm42688_t *dev, icm42688_data_t *data);
+
+/**
+ * @brief Read accelerometer and gyroscope converted to g and degrees per second
+ * @param dev Pointer to sensor context
+ * @param data Pointer to scaled data structure
+ * @return 0 on success, negative value on error
+ */
+int icm42688_read_scaled(icm42688_t *dev, icm42688_scaled_t *data);
 
 /**
  * @brief Read temperature data

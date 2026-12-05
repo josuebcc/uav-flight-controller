@@ -22,15 +22,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "Fusion.h"
-#include "icm-42688.h"
-#include "spi_driver.h"
-#include "timebase.h"
+#include "estado.h"
 #include "usbd_cdc_if.h"
-#include "xensiv_dps3xx.h"
-#include <math.h>
 #include <stdio.h>
-#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -40,21 +34,8 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define IMU_SAMPLE_INTERVAL_US 1000U /* ICM42688-P reset ODR */
-#define IMU_READY_POLL_US 250U
-/* Sensitivities at the ICM-42688-P reset ranges of ±16 g and ±2000 °/s. */
-#define IMU_ACCEL_COUNTS_PER_G 2048.0f
-#define IMU_GYRO_COUNTS_PER_DEG_S 16.4f
-#define IMU_GYRO_RANGE_DEG_S 2000.0f
-#define SERIAL_REPORT_INTERVAL_MS 100U
-#define DPS310_SETTLING_SAMPLES 10U
-#define DPS310_I2C_TIMEOUT_MS 5U
-#define DPS310_REG_ID 0x0DU
-#define DPS310_ID 0x10U
-#define DPS310_REG_RESET 0x0CU
-#define DPS310_RESET_COMMAND 0x09U
-#define DPS310_REG_MEAS_CFG 0x08U
-#define DPS310_STARTUP_READY 0xC0U
+#define TELEMETRIA_PERIODO_MS 100U /* 10 Hz */
+#define RAD_A_GRADOS 57.29577951f  /* 180 / pi */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -70,13 +51,7 @@ I2C_HandleTypeDef hi2c2;
 SPI_HandleTypeDef hspi3;
 
 /* USER CODE BEGIN PV */
-static icm42688_t imu;
-static FusionAhrs imu_ahrs;
-static FusionBias imu_gyro_bias;
-static xensiv_dps3xx_t dps310;
-icm42688_data_t imu_data; /* Valores brutos para observar en el depurador. */
-volatile int imu_init_result = -1;
-volatile int imu_read_result = -1;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -91,188 +66,25 @@ static void MX_I2C2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static void init_imu_attitude(void)
+/* Envía el estado por USB (línea EST). */
+static void enviar_telemetria(void)
 {
-  FusionAhrsSettings settings = fusionAhrsDefaultSettings;
-  settings.sampleRate = 1000000.0f / IMU_SAMPLE_INTERVAL_US;
-  settings.gyroscopeRange = IMU_GYRO_RANGE_DEG_S;
-  settings.accelerationRejection = 10.0f;
-  settings.rejectionTimeout = 5.0f;
-  FusionAhrsInitialise(&imu_ahrs);
-  FusionAhrsSetSettings(&imu_ahrs, &settings);
+  /* El USB usa el búfer hasta terminar de enviarlo: se alternan dos. */
+  static char mensajes[2][128];
+  static unsigned int turno;
+  char *mensaje = mensajes[turno];
 
-  FusionBiasSettings bias_settings = fusionBiasDefaultSettings;
-  bias_settings.sampleRate = settings.sampleRate;
-  FusionBiasInitialise(&imu_gyro_bias);
-  FusionBiasSetSettings(&imu_gyro_bias, &bias_settings);
-}
-
-static void update_imu_attitude(uint32_t elapsed_us)
-{
-  const FusionVector accelerometer = {.axis = {
-    imu_data.accel_x / IMU_ACCEL_COUNTS_PER_G,
-    imu_data.accel_y / IMU_ACCEL_COUNTS_PER_G,
-    imu_data.accel_z / IMU_ACCEL_COUNTS_PER_G,
-  }};
-  const FusionVector gyroscope = {.axis = {
-    imu_data.gyro_x / IMU_GYRO_COUNTS_PER_DEG_S,
-    imu_data.gyro_y / IMU_GYRO_COUNTS_PER_DEG_S,
-    imu_data.gyro_z / IMU_GYRO_COUNTS_PER_DEG_S,
-  }};
-
-  FusionAhrsSetSamplePeriod(&imu_ahrs, elapsed_us * 0.000001f);
-  FusionAhrsUpdateNoMagnetometer(&imu_ahrs, FusionBiasUpdate(&imu_gyro_bias, gyroscope), accelerometer);
-}
-
-static cy_rslt_t dps310_bus_read(void *context, uint16_t timeout, uint8_t address, uint8_t reg,
-                               uint8_t *data, uint8_t length)
-{
-  const HAL_StatusTypeDef status = HAL_I2C_Mem_Read(context, (uint16_t)address << 1, reg,
-                                                   I2C_MEMADD_SIZE_8BIT, data, length, timeout);
-  if (status != HAL_OK)
+  estado_t estado;
+  estado_leer(&estado);
+  const int longitud = snprintf(mensaje, sizeof(mensajes[0]),
+                                "EST ang_deg=(%.2f,%.2f,%.2f) vel_dps=(%.2f,%.2f,%.2f)\r\n",
+                                estado.roll * RAD_A_GRADOS, estado.pitch * RAD_A_GRADOS,
+                                estado.yaw * RAD_A_GRADOS, estado.p * RAD_A_GRADOS,
+                                estado.q * RAD_A_GRADOS, estado.r * RAD_A_GRADOS);
+  if (longitud > 0 && (size_t)longitud < sizeof(mensajes[0]) &&
+      CDC_Transmit_FS((uint8_t *)mensaje, (uint16_t)longitud) == USBD_OK)
   {
-    /* The vendor driver decodes the calibration buffer even if the read failed. */
-    memset(data, 0, length);
-  }
-  return (cy_rslt_t)status;
-}
-
-static cy_rslt_t dps310_bus_write(void *context, uint16_t timeout, uint8_t address, uint8_t reg,
-                                uint8_t *data, uint8_t length)
-{
-  return (cy_rslt_t)HAL_I2C_Mem_Write(context, (uint16_t)address << 1, reg,
-                                     I2C_MEMADD_SIZE_8BIT, data, length, timeout);
-}
-
-static cy_rslt_t dps310_delay(uint32_t delay_ms)
-{
-  HAL_Delay(delay_ms);
-  return CY_RSLT_SUCCESS;
-}
-
-static cy_rslt_t init_barometer(void)
-{
-  const xensiv_dps3xx_i2c_comm_t port = {
-    .read = dps310_bus_read,
-    .write = dps310_bus_write,
-    .delay = dps310_delay,
-    .context = &hi2c2,
-  };
-  uint8_t address = XENSIV_DPS3XX_I2C_ADDR_ALT;
-  for (; address <= XENSIV_DPS3XX_I2C_ADDR_DEFAULT; ++address)
-  {
-    uint8_t id;
-    if (port.read(port.context, DPS310_I2C_TIMEOUT_MS, address, DPS310_REG_ID, &id, 1) == CY_RSLT_SUCCESS &&
-        id == DPS310_ID)
-    {
-      break;
-    }
-  }
-  uint8_t reset_command = DPS310_RESET_COMMAND;
-  if (address > XENSIV_DPS3XX_I2C_ADDR_DEFAULT ||
-      port.write(port.context, DPS310_I2C_TIMEOUT_MS, address, DPS310_REG_RESET, &reset_command, 1) != CY_RSLT_SUCCESS)
-  {
-    return HAL_ERROR;
-  }
-
-  HAL_Delay(45U); /* The sensor needs up to 40 ms to load its calibration coefficients. */
-  uint8_t ready;
-  if (port.read(port.context, DPS310_I2C_TIMEOUT_MS, address, DPS310_REG_MEAS_CFG, &ready, 1) != CY_RSLT_SUCCESS ||
-      (ready & DPS310_STARTUP_READY) != DPS310_STARTUP_READY)
-  {
-    return XENSIV_DPS3XX_RSLT_ERR_DATA_NOT_READY;
-  }
-  cy_rslt_t status = xensiv_dps3xx_init_i2c(&dps310, &port, (xensiv_dps3xx_i2c_addr_t)address);
-  if (status != CY_RSLT_SUCCESS)
-  {
-    return status;
-  }
-  xensiv_dps3xx_config_t config = {
-    .dev_mode = XENSIV_DPS3XX_MODE_IDLE,
-    .pressure_rate = XENSIV_DPS3XX_RATE_32,
-    .temperature_rate = XENSIV_DPS3XX_RATE_32,
-    .pressure_oversample = XENSIV_DPS3XX_OVERSAMPLE_8,
-    .temperature_oversample = XENSIV_DPS3XX_OVERSAMPLE_1,
-    .data_timeout = 1U,
-    .i2c_timeout = DPS310_I2C_TIMEOUT_MS,
-  };
-  status = xensiv_dps3xx_set_config(&dps310, &config);
-  if (status != CY_RSLT_SUCCESS)
-  {
-    return status;
-  }
-  config.dev_mode = XENSIV_DPS3XX_MODE_BACKGROUND_ALL;
-  return xensiv_dps3xx_set_config(&dps310, &config);
-}
-
-static int format_barometer(char *message, size_t size, cy_rslt_t init_status)
-{
-  static float reference_hpa;
-  static unsigned int settling_samples;
-  if (init_status != CY_RSLT_SUCCESS)
-  {
-    return snprintf(message, size, "BARO init_error=0x%08lX\r\n", (unsigned long)init_status);
-  }
-
-  float pressure_hpa, temperature_c;
-  const cy_rslt_t status = xensiv_dps3xx_read(&dps310, &pressure_hpa, &temperature_c);
-  if (status != CY_RSLT_SUCCESS)
-  {
-    return snprintf(message, size, "BARO read_error=0x%08lX\r\n", (unsigned long)status);
-  }
-  if (!(pressure_hpa >= 300.0f && pressure_hpa <= 1200.0f && temperature_c >= -40.0f && temperature_c <= 85.0f))
-  {
-    return snprintf(message, size, "BARO invalid_reading\r\n");
-  }
-  if (reference_hpa == 0.0f && ++settling_samples >= DPS310_SETTLING_SAMPLES)
-  {
-    reference_hpa = pressure_hpa;
-  }
-  const bool zeroed = reference_hpa > 0.0f;
-  const float height_m = zeroed ? 44330.0f * (1.0f - powf(pressure_hpa / reference_hpa, 0.190295f)) : 0.0f;
-  return snprintf(message, size, "BARO id=0x%02X status=%d pressure_pa=%.2f temp_c=%.2f height_m=%.2f\r\n",
-                  DPS310_ID, zeroed ? 0 : 1, pressure_hpa * 100.0f, temperature_c, height_m);
-}
-
-static void report_sensors(cy_rslt_t barometer_init_status)
-{
-  /* USB keeps the last submitted buffer until the transfer completes. */
-  static char messages[2][288];
-  static unsigned int slot;
-  char *message = messages[slot];
-  int length;
-
-  if (imu.id_read_result == 0 && imu_init_result == ICM42688_OK &&
-      imu_read_result == ICM42688_OK)
-  {
-    const FusionQuaternion quaternion = FusionAhrsGetQuaternion(&imu_ahrs);
-    const FusionEuler euler = FusionQuaternionToEuler(quaternion);
-    length = snprintf(message, sizeof(messages[0]),
-                      "IMU WHO_AM_I=0x%02X accel_raw=(%d,%d,%d) gyro_raw=(%d,%d,%d)\r\n"
-                      "ATT quat=(%.6f,%.6f,%.6f,%.6f) euler_deg=(%.2f,%.2f,%.2f)\r\n",
-                      (unsigned int)imu.who_am_i,
-                      imu_data.accel_x, imu_data.accel_y, imu_data.accel_z,
-                      imu_data.gyro_x, imu_data.gyro_y, imu_data.gyro_z,
-                      quaternion.element.w, quaternion.element.x, quaternion.element.y, quaternion.element.z,
-                      euler.angle.roll, euler.angle.pitch, euler.angle.yaw);
-  }
-  else
-  {
-    length = snprintf(message, sizeof(messages[0]),
-                      "IMU WHO_AM_I=0x%02X id_rc=%d init=%d read=%d\r\n",
-                      (unsigned int)imu.who_am_i, imu.id_read_result, imu_init_result, imu_read_result);
-  }
-
-  if (length > 0 && (size_t)length < sizeof(messages[0]))
-  {
-    const int extra = format_barometer(message + length, sizeof(messages[0]) - (size_t)length,
-                                       barometer_init_status);
-    length = extra >= 0 ? length + extra : extra;
-  }
-  if (length > 0 && (size_t)length < sizeof(messages[0]) &&
-      CDC_Transmit_FS((uint8_t *)message, (uint16_t)length) == USBD_OK)
-  {
-    slot ^= 1U;
+    turno ^= 1U;
   }
 }
 /* USER CODE END 0 */
@@ -311,15 +123,8 @@ int main(void)
   MX_SPI3_Init();
   MX_I2C2_Init();
   /* USER CODE BEGIN 2 */
-  imu.bus.read = spi_read_wrapper;
-  imu.bus.write = spi_write_wrapper;
-  imu_init_result = icm42688_init(&imu);
-  init_imu_attitude();
-  const cy_rslt_t barometer_init_status = init_barometer();
-  timebase_init();
-  uint32_t last_imu_poll = micros();
-  uint32_t last_imu_sample = last_imu_poll;
-  uint32_t last_report = HAL_GetTick();
+  (void)estado_init(); /* desde aquí, GYRO_INT llama a estado_actualizar() */
+  uint32_t ultimo_envio = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -329,40 +134,12 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    const uint32_t sample_tick = micros();
-    if (imu_init_result == ICM42688_OK && sample_tick - last_imu_poll >= IMU_READY_POLL_US)
+    /* Telemetría a 10 Hz; la IMU y el control van en la interrupción. */
+    const uint32_t ahora = HAL_GetTick();
+    if (ahora - ultimo_envio >= TELEMETRIA_PERIODO_MS)
     {
-      last_imu_poll = sample_tick;
-      bool ready = false;
-      const int status = icm42688_data_ready(&imu, &ready);
-      if (status != ICM42688_OK)
-      {
-        imu_read_result = status;
-      }
-      else if (ready)
-      {
-        const int previous_read_result = imu_read_result;
-        imu_read_result = icm42688_read_all(&imu, &imu_data);
-        if (imu_read_result == ICM42688_OK)
-        {
-          const uint32_t elapsed_us = sample_tick - last_imu_sample;
-          const uint32_t period = previous_read_result == ICM42688_OK &&
-                                  elapsed_us <= 2U * IMU_SAMPLE_INTERVAL_US
-                                  ? elapsed_us : IMU_SAMPLE_INTERVAL_US;
-          last_imu_sample = sample_tick;
-          update_imu_attitude(period);
-        }
-      }
-      else if (sample_tick - last_imu_sample >= 100000U)
-      {
-        imu_read_result = ICM42688_ERR_READY_TIMEOUT;
-      }
-    }
-    const uint32_t now = HAL_GetTick();
-    if (now - last_report >= SERIAL_REPORT_INTERVAL_MS)
-    {
-      last_report = now;
-      report_sensors(barometer_init_status);
+      ultimo_envio = ahora;
+      enviar_telemetria();
     }
   }
   /* USER CODE END 3 */
@@ -559,6 +336,12 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GYRO_CS_GPIO_Port, GYRO_CS_Pin, GPIO_PIN_SET);
 
+  /*Configure GPIO pin : GYRO_INT_Pin */
+  GPIO_InitStruct.Pin = GYRO_INT_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GYRO_INT_GPIO_Port, &GPIO_InitStruct);
+
   /*Configure GPIO pin : GYRO_CS_Pin */
   GPIO_InitStruct.Pin = GYRO_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -566,13 +349,25 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GYRO_CS_GPIO_Port, &GPIO_InitStruct);
 
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(GYRO_INT_EXTI_IRQn, 1, 0);
+  HAL_NVIC_EnableIRQ(GYRO_INT_EXTI_IRQn);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
-
+/* Interrupción de dato listo de la IMU (GYRO_INT, PC3, 1 kHz). */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == GYRO_INT_Pin)
+  {
+    estado_actualizar();
+    /* Aquí irá la cadena de control. */
+  }
+}
 /* USER CODE END 4 */
 
 /**
