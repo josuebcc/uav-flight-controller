@@ -1,0 +1,5 @@
+# Modelos 3D: sin diff de texto ni conversión de finales de línea
+*.f3d  binary
+*.stl  binary
+*.step -diff
+*.stp  -diff

@@ -1,5 +1,0 @@
-numpy
-pyserial
-PyQt5
-pyqtgraph
-matplotlib

@@ -4,11 +4,12 @@ Repositorio del Trabajo Fin de Máster sobre el diseño e implementación de un 
 
 | Carpeta | Contenido |
 | --- | --- |
-| [hardware/](hardware/) | Firmware STM32 y pruebas de banco. El proyecto DShot se abre como carpeta propia en VS Code. |
-| [simulation/](simulation/) | Paquete Python `uav_sim`, experimentos y parámetros del simulador. |
-| [docs/](docs/) | Guías y [referencias bibliográficas](docs/references/). |
+| [firmware/](firmware/) | Proyectos STM32F405: controladora de vuelo y firmware del banco de motor. |
+| [ensayos/](ensayos/) | Ensayos de banco: scripts de adquisición y procesado, datos y figuras. |
+| [simulacion/](simulacion/) | Paquete Python `uav_sim`, experimentos numerados y simulaciones interactivas. |
+| [modelos_3d/](modelos_3d/) | Modelos 3D (Fusion 360, STEP y STL por pieza). |
+| [docs/](docs/) | Datasheets y referencias bibliográficas. |
+| [memoria_TFM/](memoria_TFM/) | Memoria del TFM en LaTeX (plantilla del MUIT de la ETSIT-UPM). |
 
-## Guías
-
-- [Banco DShot300 para GEPRCF405](docs/hardware/stm32f405-dshot-bench.md)
-- [Instalación y ejecución de la simulación](docs/simulation.md)
+Cada carpeta tiene su README con cómo usarla. Las figuras que acaban en la memoria se generan
+desde `ensayos/` o `simulacion/` y se guardan en `memoria_TFM/capitulos/<capítulo>/figuras/`.

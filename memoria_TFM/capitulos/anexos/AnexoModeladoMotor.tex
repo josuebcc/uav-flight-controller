@@ -1,0 +1,344 @@
+% Reinicio y formato de contadores para el Anexo C
+\setcounter{equation}{0}
+\renewcommand{\theequation}{C.\arabic{equation}}
+\renewcommand{\theHequation}{C.\arabic{equation}}
+\setcounter{section}{0}
+\renewcommand{\thesection}{C.\arabic{section}}
+\renewcommand{\theHsection}{C.\arabic{section}}
+\setcounter{figure}{0}
+\renewcommand{\thefigure}{C.\arabic{figure}}
+\renewcommand{\theHfigure}{C.\arabic{figure}}
+\setcounter{table}{0}
+\renewcommand{\thetable}{C.\arabic{table}}
+\renewcommand{\theHtable}{C.\arabic{table}}
+
+
+
+\begin{wrapfigure}[17]{r}{0.38\textwidth}
+    \centering
+    \vspace{-1em}
+    \includegraphics[height=8cm]{figuras/montaje_banco.png}
+    \captionsetup{justification=centering}
+    \caption{Montaje experimental del banco de pruebas}
+    \label{fig:c_montaje}
+    \vspace{-1em}
+\end{wrapfigure}
+
+Para caracterizar la cadena ESC/motor/hélice se ha montado el banco de la Figura~\ref{fig:c_montaje}. Está formado por un motor NTM Prop Drive 28-26 de 1350~KV \cite{ntm_2826} con una hélice genérica de tipo APC de $8\times3{,}8$~pulgadas, gobernado por el ESC TAKER H60\_BLS 60A \cite{geprc_taker} con firmware Bluejay \cite{bluejay}. La consigna se envía mediante DShot300 bidireccional \cite{dshot_betaflight}, que en cada trama devuelve la velocidad angular del motor. El empuje se mide con un dinamómetro Sauter FH~20 \cite{sauter_fh} y la tensión de batería con el ADC del microcontrolador, en el pin correspondiente del ESC. El firmware, la adquisición y el procesado de los datos se encuentran en el repositorio \cite{repo_tfm}.
+
+
+% =========================================================================
+\section{Caracterización estática}
+\label{sec:estatica}
+% =========================================================================
+
+El empuje de un rotor en vuelo estacionario es \cite{mahony2012}:
+\begin{equation}
+    T = C_T \, \rho \, A \, r^2 \, \omega^2
+    \label{eq:c_momento}
+\end{equation}
+donde $\rho$ es la densidad del aire, $A$ y $r$ son el área y el radio del disco de la hélice y $C_T$ es un coeficiente adimensional que depende de la geometría de la pala.
+
+Si agrupamos las constantes en un coeficiente de empuje $c_T$, se obtiene la ley cuadrática:
+\begin{equation}
+    T(\omega) = c_T \, \omega^2
+    \label{eq:c_empuje_nolineal}
+\end{equation}
+La velocidad angular es dependiente de la consigna Dshot $u$ que se envía al ESC por protocolo DShot. Sustituyendo en~\eqref{eq:c_empuje_nolineal}, el empuje queda:
+\begin{equation}
+    T(u) = c_T \, \omega(u)^2
+    \label{eq:c_empuje_consigna}
+\end{equation}
+Puede demostrarse que esta relación tiende a ser lineal a medida que aumenta la velocidad de giro. A baja velocidad domina la fuerza contraelectromotriz y
+$\omega$ crece de forma proporcional a $u$, por lo que
+$T \propto u^2$. A alta velocidad domina el par de arrastre de la hélice y $T \propto u$, lo que permite linealizar la relación alrededor de un equilibrio como:
+
+\begin{equation}
+    T(u) \approx T(u_0) + K_u(u_0)\,(u - u_0),
+    \qquad
+    K_u(u_0) = \left.\frac{\mathrm{d}T}{\mathrm{d}u}\right|_{u_0}
+    \label{eq:c_linealizacion}
+\end{equation}
+
+Para comprobarlo, se realiza un barrido experimental discreto en consigna
+DShot (subida y bajada), tomando en cada escalón la media en régimen
+permanente de $\omega$ y de $T$. La Figura~\ref{fig:empuje_omega} muestra
+el ajuste por mínimos cuadrados de~\eqref{eq:c_empuje_nolineal}, mientras
+que la Figura~\ref{fig:empuje_dshot} muestra un ajuste polinómico de cuarto
+grado, también por mínimos cuadrados, para representar la
+relación~\eqref{eq:c_empuje_consigna}.
+
+\begin{figure}[!htbp]
+    \centering
+    \captionsetup{justification=centering}
+    \includegraphics[width=0.75\textwidth]{figuras/empuje_omega.pdf}
+    \caption{Empuje medido frente a la velocidad de giro y ajuste $T = c_T\,\omega^2$.}
+    \label{fig:empuje_omega}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \captionsetup{justification=centering}
+    \includegraphics[width=0.75\textwidth]{figuras/empuje_dshot.pdf}
+    \caption{Empuje medido frente a la consigna DShot y ajuste polinómico $T(u)$}
+    \label{fig:empuje_dshot}
+\end{figure}
+
+
+Derivando este polinomio en $u_0$ se obtiene la pendiente local $K_u$ de la linealización~\eqref{eq:c_linealizacion}. El criterio que se toma es el punto de sustentación del dron, por lo que se toma $u_0 = 920$. \todo{Revisar $u_0 = 920$ con la masa final: $T(u_0)$, $K_u$, rango 780--1040 y Fig.~\ref{fig:empuje_lineal}.} La Figura~\ref{fig:empuje_lineal} muestra la recta tangente en $u_0$ sobre las medidas entre $u = 780$ y $u = 1040$, rango que cubre aproximadamente un $\pm 25$\,\% del empuje en $u_0$, y donde la recta se separa de las medidas como mucho $0{,}03$~N.
+
+\begin{figure}[!htbp]
+    \centering
+    \captionsetup{justification=centering}
+    \includegraphics[width=0.7\textwidth]{figuras/empuje_lineal.pdf}
+    \caption{Empuje medido entre $u = 780$ y $u = 1040$, linealizado en torno a $u_0 = 920$.}
+    \label{fig:empuje_lineal}
+\end{figure}
+
+
+
+La pendiente $K_u$=4,88 mN/DShot indica cuánto empuje adicional se obtiene por cada unidad
+de consigna Dshot en torno a $u_0$, pero solo una vez que el motor ha alcanzado su
+nueva velocidad. Ante un cambio de consigna, existe un transitorio que es necesario tambien caracterizar.
+
+\section{Caracterización dinámica}
+\label{sec:dinamica_motor}
+
+El rotor, formado por el motor y la hélice, es un cuerpo en rotación con
+momento de inercia $I_r$. Su aceleración angular es la diferencia entre el par
+que genera el motor y el par de arrastre aerodinámico de la hélice:
+\begin{equation}
+  I_r\,\dot{\omega} = \tau_{\mathrm{motor}} - \tau_{\mathrm{arrastre}} .
+  \label{eq:rotor}
+\end{equation}
+\vspace{-1.5\baselineskip}
+
+Para describir esta respuesta se utiliza un modelo equivalente de motor de
+corriente continua, despreciando la inductancia del bobinado, suponiendo que
+la corriente se ajusta mucho más rápido que velocidad angular~\cite[sec.~2.2]{monasterio2026modelado}. A partir de las siguiente relaciones:
+
+\begin{equation*}
+  \begin{aligned}
+    \tau_{\mathrm{motor}} &= K_t\,i
+      && \text{par generado por el motor}, \\[0.5em]
+    i &= \frac{V - K_e\,\omega}{R}
+      && \text{corriente del bobinado}, \\[0.5em]
+    \tau_{\mathrm{arrastre}} &= c_Q\,\omega^2
+      && \text{par de arrastre de la hélice}.
+  \end{aligned}
+\end{equation*}
+Donde $V$ es la tensión aplicada y $R$ la resistencia del bobinado y
+$K_e\,\omega$ es la fuerza contraelectromotriz, podemos sustituir
+en~\eqref{eq:rotor} y se obtiene:
+\begin{equation}
+  I_r\,\dot{\omega} = \frac{K_t}{R}\left(V - K_e\,\omega\right) - c_Q\,\omega^2 .
+  \label{eq:motor_no_lineal}
+\end{equation}
+\vspace{-1.5\baselineskip}
+
+Mientras el par del motor supera al de arrastre, el rotor acelera; si es
+menor, el rotor se frena. La velocidad se estabiliza cuando ambos pares se
+igualan y, por tanto, $\dot{\omega} = 0$. Esta condición de equilibrio
+corresponde al régimen permanente estudiado en la
+sección~\ref{sec:estatica}: el modelo dinámico describe cómo se alcanza ese
+estado, además del propio equilibrio.
+
+Debido al término cuadrático del par de arrastre, es necesario linealizar
+\eqref{eq:motor_no_lineal} en torno al punto de trabajo. Para ello, se
+agrupan todos los términos en una función:
+\begin{equation*}
+  F(\dot{\omega},\omega,V)
+    = I_r\,\dot{\omega}
+      -\frac{K_t}{R}\left(V-K_e\,\omega\right)
+      +c_Q\,\omega^2 = 0.
+\end{equation*}
+Se aplica un desarrollo de Taylor de primer orden alrededor del equilibrio
+$(0,\omega_0,V_0)$. Al introducir $\omega=\omega_0+\Delta\omega$ y
+$V=V_0+\Delta V$, se obtiene la aproximación lineal:
+
+\begin{equation*}
+  \left.\frac{\partial F}{\partial\dot{\omega}}\right|_{\substack{\dot{\omega}=0\\\omega=\omega_0,\;V=V_0}}
+    \Delta\dot{\omega}
+  +\left.\frac{\partial F}{\partial\omega}\right|_{\substack{\dot{\omega}=0\\\omega=\omega_0,\;V=V_0}}\Delta\omega
+  +\left.\frac{\partial F}{\partial V}\right|_{\substack{\dot{\omega}=0\\\omega=\omega_0,\;V=V_0}}\Delta V = 0,
+\end{equation*}
+
+Al sustituir las derivadas y aplicar la transformada de Laplace con
+condiciones iniciales nulas, se obtienen las siguientes expresiones:
+\begin{equation}
+    I_r\,\Delta\dot{\omega}
+      = \frac{K_t}{R}\,\Delta V
+        -\left(\frac{K_tK_e}{R}+2\,c_Q\,\omega_0\right)\Delta\omega,
+  \label{eq:c_motor_linealizado}
+\end{equation}
+Agrupando los términos en $\Delta\omega(s)$ y despejando la función de
+transferencia:
+\begin{equation}
+  \frac{\Delta\omega(s)}{\Delta V(s)}
+    = \frac{K_t/R}{I_r\,s+\dfrac{K_tK_e}{R}+2\,c_Q\,\omega_0}
+    = \frac{K_m}{1+s\,\tau_m}.
+  \label{eq:c_motor_laplace}
+\end{equation}
+Esta función de transferencia describe cómo responde la velocidad del motor
+a la tensión aplicada, con ganancia estática $K_m$ y constante de tiempo
+$\tau_m$. Para relacionar la consigna DShot con el empuje, el modelo se
+completa con la conversión de consigna a tensión que realiza el ESC y con
+la relación entre velocidad de giro y empuje de la hélice:
+
+\begingroup
+\small
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+\thickmuskip=3mu\relax
+\noindent
+\begin{minipage}[c]{0.58\textwidth}
+\begin{equation}
+  \frac{\Delta V(s)}{\Delta U(s)}
+    = \left.\frac{\mathrm{d}V}{\mathrm{d}u}\right|_{u=u_0}
+    = K_{\mathrm{ESC}}
+  \label{eq:c_esc_dshot}
+\end{equation}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.40\textwidth}
+\begin{equation}
+  \frac{\Delta T(s)}{\Delta\omega(s)}
+    = \left.\frac{\mathrm{d}T}{\mathrm{d}\omega}\right|_{\omega=\omega_0}
+    = 2\,c_T\,\omega_0.
+  \label{eq:c_conversion_empuje}
+\end{equation}
+\end{minipage}
+\endgroup
+
+La ecuación \eqref{eq:c_esc_dshot} representa al ESC, que recibe la consigna $u$ y regula la
+tensión efectiva $V$ aplicada al motor. Para una tensión de batería
+aproximadamente constante, las pequeñas variaciones de esta relación
+alrededor de $u_0$ se describen mediante la ganancia local. Se supone que
+el ESC es instantáneo (la transmisión de la trama DShot y la conmutación
+del puente de potencia son mucho más rápidas que la dinámica mecánica del
+rotor). La ecuación \eqref{eq:c_conversion_empuje} convierte la velocidad angular en empuje mediante la
+relación $T=c_T\,\omega^2$ de~\eqref{eq:c_empuje_nolineal}, suponiendo una
+respuesta inmediata para pequeñas variaciones alrededor de $\omega_0$. Así, la cadena completa queda como la de la figura~\ref{fig:c_bloques_esc_motor}:
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    >=Latex,
+    bloque/.style={draw, minimum width=2.6cm, minimum height=1.6cm,
+                   align=center},
+    every path/.style={thick}
+  ]
+    \node[bloque, label=above:{ESC/DShot}] (esc)
+      {$\displaystyle K_{\mathrm{ESC}}$};
+    \node[bloque, right=1.8cm of esc, label=above:{Motor--hélice}] (motor)
+      {$\displaystyle \frac{K_m}{\tau_m\,s+1}$};
+    \node[bloque, right=1.8cm of motor, label=above:{Empuje}] (empuje)
+      {$\displaystyle 2\,c_T\,\omega_0$};
+    \node[left=0.6cm of esc] (entrada) {$\Delta U(s)$};
+    \node[right=0.6cm of empuje] (salida) {$\Delta T(s)$};
+    \draw[->] (entrada.east) -- (esc.west);
+    \draw[->] (esc.east) -- node[above] {$\Delta V(s)$} (motor.west);
+    \draw[->] (motor.east) -- node[above] {$\Delta\omega(s)$} (empuje.west);
+    \draw[->] (empuje.east) -- (salida.west);
+  \end{tikzpicture}
+  \captionsetup{justification=centering}
+  \caption{Diagrama de bloques del ESC -- motor -- hélice}
+  \label{fig:c_bloques_esc_motor}
+\end{figure}
+
+Resultando en una función de transferencia de primer orden entre DShot y empuje:
+\begin{equation}
+  \frac{\Delta T(s)}{\Delta U(s)}
+    = \frac{2\,c_T\,\omega_0\,K_m\,K_{\mathrm{ESC}}}
+           {\tau_m\,s+1}
+    = \frac{K_u}{\tau_m\,s+1},
+  \label{eq:modelo_empuje_u}
+\end{equation}
+
+Aplicando el teorema del valor final y suponiendo que el sistema es estable, la ganancia estática
+de la cadena ESC/motor/hélice coincide con la obtenida en
+\eqref{eq:c_linealizacion}:
+
+\begin{equation}
+  K_u = \lim_{s\to 0} \frac{\Delta T(s)}{\Delta U(s)}
+      = 2\,c_T\,\omega_0\,K_m\,K_{\mathrm{ESC}}
+      = \left.\frac{\mathrm{d}T}{\mathrm{d}u}\right|_{u=u_0}.
+  \label{eq:modelo_empuje_u_Ku}
+\end{equation}
+\vspace{-1\baselineskip}
+
+La constante $\tau_m$ puede estimarse experimentalmente a partir de
+la respuesta transitoria del sistema a un escalón de consigna.
+Una posibilidad consiste en muestrear la evolución del
+empuje mediante el dinamómetro. Sin embargo, este está limitado al orden de
+10~Hz, por lo que es insuficiente. Bajo la hipótesis de conversión inmediata de velocidad a empuje, ambas
+respuestas comparten la constante de tiempo, por lo que puede estimarse mediante la telemetría DShot bidireccional a 1~kHz, que aumenta
+la resolución temporal.
+
+Los ensayos se realizan en el intervalo de consignas considerado para
+la linealización y se aplican
+secuencias de subida y bajada entre 780 y 1040 de DShot, con escalones de 20 y
+40 unidades DShot y una duración aproximada de 1~s por escalón, repitiendo
+cada secuencia tres veces. Cada escalón entre dos consignas da lugar a dos transiciones, una de subida y otra
+de bajada. Las tres realizaciones de cada transición se superponen,
+haciendo coincidir el cambio de consigna en $t=0$, y se promedian. Para poder comparar el conjunto, cada respuesta media se normaliza
+restando la velocidad inicial y dividiendo por la variación total de
+velocidad, posteriormente, se ajusta por mínimos cuadrados la respuesta exponencial de primer orden (figura~\ref{fig:c_respuestas_normalizadas}).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/respuestas_normalizadas.pdf}
+  \captionsetup{justification=centering}
+  \caption[Respuesta normalizada de las transiciones]{Respuesta
+    normalizada y promediada de tres realizaciones para los
+    escalones de 20 y 40~DShot, en subida y en bajada. La línea discontinua es la respuesta de
+    primer orden con la constante de tiempo media de cada gráfica.}
+  \label{fig:c_respuestas_normalizadas}
+\end{figure}
+
+\newpage
+La Figura~\ref{fig:c_constantes_tiempo} muestra la constante de tiempo de
+cada uno de los 19 escalones: 13 del ensayo de 20~DShot y 6 del de
+40~DShot. 
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figuras/constantes_tiempo_punto_trabajo.pdf}
+  \captionsetup{justification=centering}
+  \caption[Constante de tiempo de cada escalón]{Constante de tiempo de
+    cada escalón. Cada barra va de la consigna baja a la alta del escalón
+    y su altura es la constante de tiempo ajustada a la media de su subida
+    y su bajada normalizadas. La línea punteada es la media de todos los
+    escalones.}
+  \label{fig:c_constantes_tiempo}
+\end{figure}
+
+Las constantes de tiempo se encuentran entre $43{,}2$ y $53{,}7$~ms, sin
+una tendencia apreciable con la consigna ni con el tamaño del escalón. Las
+excepciones son los escalones contiguos $980\leftrightarrow1000$ y
+$1000\leftrightarrow1020$ del ensayo de 20~DShot, con $72{,}5$ y
+$32{,}6$~ms, cuyos ajustes se ven afectados por el ruido. La media de los
+19 escalones es $\tau_m = 48{,}7$~ms, y sin esos dos escalones sería de
+$48{,}3$~ms, por lo que el resultado apenas depende de ellos. La constante
+de tiempo medida corresponde al polo
+\begin{equation}
+  p_{m,\mathrm{med}} = -\frac{1}{\tau_m}
+    \approx -20{,}5~\mathrm{rad/s}.
+  \label{eq:c_polo_motor}
+\end{equation}
+
+\section{Modelo final}
+
+Con el ESC instantáneo y la ganancia del ajuste estático
+de~\eqref{eq:c_linealizacion}, el modelo medido en torno a $u_0=920$ y su
+aproximación para el diseño son, en N por unidad DShot:
+\begin{equation}
+  \frac{\Delta T(s)}{\Delta U(s)} \approx
+  \frac{4{,}88\cdot 10^{-3}}{0{,}0487\,s + 1}
+  \approx \frac{4{,}88\cdot 10^{-3}}{0{,}05\,s + 1}.
+  \label{eq:c_modelo_final}
+\end{equation}
+
+La última expresión redondea al alza la constante de tiempo a
+$\tau_{m,\mathrm{d}}=50$~ms y conserva la ganancia estática. 
+
+
