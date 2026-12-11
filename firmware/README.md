@@ -6,6 +6,7 @@ carpeta propia en VS Code y se compila con CMake, Ninja y Arm GNU Toolchain (**C
 | Proyecto | Función |
 | --- | --- |
 | [controladora_vuelo/](controladora_vuelo/) | Firmware de vuelo: IMU, barómetro, estimador de estado y telemetría por USB. |
+| [balancin/](balancin/) | Firmware del balancín. Parte de una copia de la controladora de vuelo. |
 | [caracterizador_de_motor/](caracterizador_de_motor/) | Firmware del banco de motor: DShot300 bidireccional y consola USB CDC. El software de PC está en [`ensayos/motor/`](../ensayos/motor/). |
 
 Cada proyecto lleva sus propias librerías en `lib/`.

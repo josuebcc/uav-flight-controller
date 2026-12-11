@@ -9,3 +9,4 @@ Un ensayo por carpeta, siempre con la misma forma:
 | Ensayo | Contenido |
 | --- | --- |
 | [motor/](motor/) | Caracterización del motor: curva de empuje T(u), T(ω) y constante de tiempo. |
+| [balancin/](balancin/) | Balancín de actitud: monitor en tiempo real y Bode del lazo por barrido en frecuencia. |
