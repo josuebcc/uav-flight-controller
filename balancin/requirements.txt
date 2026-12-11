@@ -1,0 +1,8 @@
+numpy
+pyserial
+PyQt5
+pyqtgraph
+matplotlib>=3.8  # la del sistema está compilada con NumPy 1 y choca con la de pandas y scikit-learn
+scipy
+pandas
+scikit-learn

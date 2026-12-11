@@ -17,9 +17,9 @@ ARCHIVO = "barrido_dshot_w_T.csv"
 GRADO = 4                   # grado del polinomio T(u) · 3
 U0 = 920                    # consigna de trabajo para el polo · 1000
 RANGO = (780, 1040)         # consignas de los escalones · (860, 980): ±12 % de empuje
-ENSAYO = Path(__file__).resolve().parents[1]   # ensayos/motor/
+ENSAYO = Path(__file__).resolve().parents[1]   # motor/
 ruta = ENSAYO / "datos" / ARCHIVO
-CARPETA_FIGURAS = ENSAYO.parents[1] / "memoria_TFM/capitulos/anexos/figuras"
+CARPETA_FIGURAS = ENSAYO.parent / "memoria_TFM/capitulos/anexos/figuras"
 TAMANO = (6, 4)             # pulgadas: a 0,8\textwidth queda con letra legible
 
 plt.rcParams.update({"font.size": 11, "font.family": "serif", "mathtext.fontset": "cm",

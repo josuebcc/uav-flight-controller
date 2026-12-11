@@ -18,14 +18,14 @@ import pandas as pd
 from scipy.optimize import least_squares
 
 # ESCENARIO
-ARCHIVO = None          # nombre del CSV en ensayos/balancin/datos; None = el _barrido.csv más reciente
+ARCHIVO = None          # nombre del CSV en balancin/datos; None = el _barrido.csv más reciente
 DESCARTAR = 1           # periodos iniciales de cada frecuencia que se descartan (transitorio)
 # Controlador de controller/control.c: I = 7,5e-3, mgd = 0,036, wn = 3,5, zeta = 1, alpha = 0,5
 KP, KI, KD, BETA = 0.2198, 0.1608, 0.0656, 0.7
 TF = 1 / (2 * np.pi * 15)                       # s, filtro de la D (15 Hz)
 DISENO = [0.05, 7.5e-3, 0.0, 0.036]             # tm, I, b, mgd con los que se diseñó
 
-ENSAYO = Path(__file__).resolve().parents[1]    # ensayos/balancin/
+ENSAYO = Path(__file__).resolve().parents[1]    # balancin/
 ruta = ENSAYO / "datos" / ARCHIVO if ARCHIVO else sorted((ENSAYO / "datos").glob("*_barrido.csv"))[-1]
 d = pd.read_csv(ruta)
 d = d[(d.linea == "CTL") & d.f_seno_hz.notna()]

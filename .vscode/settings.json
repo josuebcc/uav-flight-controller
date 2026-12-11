@@ -1,5 +1,5 @@
 {
-    "python.defaultInterpreterPath": "${workspaceFolder}/simulacion/.venv/bin/python",
+    "python.defaultInterpreterPath": "${workspaceFolder}/dron/simulacion/.venv/bin/python",
     "python.testing.pytestEnabled": true,
     "python.testing.unittestEnabled": false,
     "terminal.integrated.env.linux": {
@@ -20,5 +20,5 @@
         "**/*.egg-info": true,
         "**/.gitkeep": true
     },
-    "python.testing.cwd": "${workspaceFolder}/simulacion"
+    "python.testing.cwd": "${workspaceFolder}/dron/simulacion"
 }

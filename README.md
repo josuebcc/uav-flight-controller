@@ -2,14 +2,23 @@
 
 Repositorio del Trabajo Fin de Máster sobre el diseño e implementación de un controlador de vuelo.
 
+Tiene tres proyectos independientes. Cada uno lleva todo lo suyo (firmware, scripts de PC, datos, figuras
+y modelos), aunque se repita código entre ellos:
+
+| Proyecto | Contenido |
+| --- | --- |
+| [motor/](motor/) | Caracterización del motor en banco: firmware DShot300 bidireccional, adquisición, curva de empuje y constante de tiempo. |
+| [balancin/](balancin/) | Balancín de actitud de un eje: firmware con PID, monitor en tiempo real, Bode, optimización de ganancias y modelo 3D. |
+| [dron/](dron/) | Cuadricóptero: firmware de la controladora de vuelo y simulación (`uav_sim`). |
+
+Y dos carpetas comunes:
+
 | Carpeta | Contenido |
 | --- | --- |
-| [firmware/](firmware/) | Proyectos STM32F405: controladora de vuelo y firmware del banco de motor. |
-| [ensayos/](ensayos/) | Ensayos de banco: scripts de adquisición y procesado, datos y figuras. |
-| [simulacion/](simulacion/) | Paquete Python `uav_sim`, experimentos numerados y simulaciones interactivas. |
-| [modelos_3d/](modelos_3d/) | Modelos 3D (Fusion 360, STEP y STL por pieza). |
 | [docs/](docs/) | Datasheets y referencias bibliográficas. |
 | [memoria_TFM/](memoria_TFM/) | Memoria del TFM en LaTeX (plantilla del MUIT de la ETSIT-UPM). |
 
-Cada carpeta tiene su README con cómo usarla. Las figuras que acaban en la memoria se generan
-desde `ensayos/` o `simulacion/` y se guardan en `memoria_TFM/capitulos/<capítulo>/figuras/`.
+Todos los firmwares son proyectos STM32CubeMX para la GEPRC GEP-F405-HD V3 (STM32F405RGT6). Cada
+uno se abre como carpeta propia en VS Code y se compila con CMake, Ninja y Arm GNU Toolchain
+(**Ctrl+Mayús+B**). Las figuras que acaban en la memoria se guardan en
+`memoria_TFM/capitulos/<capítulo>/figuras/`.

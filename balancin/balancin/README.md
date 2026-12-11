@@ -1,6 +1,6 @@
 # Balancín STM32F405
 
-Proyecto creado como copia de [`controladora_vuelo`](../controladora_vuelo/); de momento conserva su mismo firmware y configuración.
+Proyecto creado como copia de [`dron/controladora_vuelo`](../../dron/controladora_vuelo/), a la que añade los cuatro motores DShot y el control de actitud.
 
 Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un dato nuevo por su pin de interrupción. Calcula la orientación con x-io Fusion en modo de seis ejes y envía el estado en texto por USB CDC.
 

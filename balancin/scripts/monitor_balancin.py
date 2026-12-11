@@ -1,6 +1,6 @@
 """Monitor del balancín: gráficas en tiempo real y órdenes por USB.
 
-Lee lo que manda firmware/balancin por el puerto serie:
+Lee lo que manda el firmware de balancin/balancin por el puerto serie:
   - CTL (200 Hz, con el control armado): theta, theta_dot, theta_ref, tau_ref y rpm de M1 y M3.
   - EST y MOT (10 Hz cada una, desarmado): ángulo, velocidad y rpm.
 y manda las órdenes "a" (armar), "0" (parar) y "r <grados>" (referencia), también

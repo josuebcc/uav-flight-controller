@@ -10,7 +10,7 @@ Requiere Python 3.12. Desde la raíz del repositorio y en una terminal sin ROS c
 entorno e instala el proyecto con sus dependencias de desarrollo:
 
 ```bash
-cd simulacion
+cd dron/simulacion
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
@@ -19,7 +19,7 @@ python -m pip install -e ".[dev]"
 Para instalar las versiones fijadas en `requirements-lock.txt`, usa en su lugar:
 
 ```bash
-cd simulacion
+cd dron/simulacion
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-lock.txt

@@ -21,8 +21,8 @@ PASOS = (20, 40)
 ANTES, DESPUES = 0.2, 0.8        # s de señal antes y después de cada cambio de consigna
 INICIO_FINAL = 0.4               # s; desde aquí la ω ya es la final (se promedia hasta DESPUES)
 DT = 0.001                       # s, malla común para promediar las repeticiones
-CARPETA = Path(__file__).resolve().parents[1]   # ensayos/motor/, con datos/ y figuras/
-CARPETA_MEMORIA = CARPETA.parents[1] / "memoria_TFM/capitulos/anexos/figuras"
+CARPETA = Path(__file__).resolve().parents[1]   # motor/, con datos/ y figuras/
+CARPETA_MEMORIA = CARPETA.parent / "memoria_TFM/capitulos/anexos/figuras"
 
 plt.rcParams.update({"font.size": 12, "pdf.fonttype": 42,
                      "axes.grid": True, "grid.alpha": 0.3})

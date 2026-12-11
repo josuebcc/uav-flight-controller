@@ -28,7 +28,7 @@ htmlcov/
 coverage.xml
 
 # Resultados generados por los experimentos (se regeneran, no se versionan)
-simulacion/experimentos/out/
+dron/simulacion/experimentos/out/
 
 # LaTeX
 *.aux
