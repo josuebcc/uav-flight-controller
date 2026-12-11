@@ -1,8 +1,6 @@
 # Balancín STM32F405
 
-Proyecto creado como copia de [`dron/controladora_vuelo`](../../dron/controladora_vuelo/), a la que añade los cuatro motores DShot y el control de actitud.
-
-Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un dato nuevo por su pin de interrupción. Calcula la orientación con x-io Fusion en modo de seis ejes y envía el estado en texto por USB CDC.
+Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un dato nuevo por su pin de interrupción. Calcula la orientación con x-io Fusion en modo de seis ejes, cierra el lazo PID de actitud, manda DShot300 a los motores y envía la telemetría en texto por USB CDC.
 
 ## Librerías del firmware
 
@@ -12,7 +10,7 @@ Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un da
 | x-io Fusion | `v1.3.4` (`1c688c3`) | Fusión de acelerómetro y giroscopio para obtener cuaterniones y ángulos de Euler en [`lib/fusion`](lib/fusion) | [MIT](lib/fusion/LICENSE.md) | [xioTechnologies/Fusion](https://github.com/xioTechnologies/Fusion/tree/v1.3.4) |
 | Infineon XENSIV DPS3xx | `release-v2.0.0` (`86b3370`) | Inicialización, configuración y compensación de presión y temperatura del DPS310 en [`lib/dps310`](lib/dps310) | [Apache-2.0](lib/dps310/LICENSE) | [Infineon/sensor-xensiv-dps3xx](https://github.com/Infineon/sensor-xensiv-dps3xx/tree/release-v2.0.0) |
 | Infineon core-lib | `release-v1.6.0` (`7c85992`) | Cabeceras `cy_result.h` y `cy_utils.h` que requiere XENSIV DPS3xx en [`lib/dps310/core-lib`](lib/dps310/core-lib) | [Apache-2.0](lib/dps310/LICENSE) | [Infineon/core-lib](https://github.com/Infineon/core-lib/tree/release-v1.6.0) |
-| DShot de ESC Bench | `9372124` | DShot300 bidireccional a los cuatro motores y base de tiempo TIM5 en [`lib/dshot`](lib/dshot). Ampliada de uno a cuatro motores; ver [Motores DShot](#motores-dshot). | [GPL-2.0-or-later](lib/dshot/LICENSE) | [sergegrin/ESC_bench](https://github.com/sergegrin/ESC_bench/tree/9372124bf6e3cb8c27f7736c8ebf7c28d9589403/firmware/App) |
+| DShot de ESC Bench | `9372124` | DShot300 bidireccional a los cuatro motores y base de tiempo TIM5 en [`lib/dshot`](lib/dshot). Adaptada a cuatro motores; ver [Motores DShot](#motores-dshot). | [GPL-2.0-or-later](lib/dshot/LICENSE) | [sergegrin/ESC_bench](https://github.com/sergegrin/ESC_bench/tree/9372124bf6e3cb8c27f7736c8ebf7c28d9589403/firmware/App) |
 | STM32F4 HAL y LL | `1.8.5` | Acceso a los periféricos STM32 en [`Drivers/STM32F4xx_HAL_Driver`](Drivers/STM32F4xx_HAL_Driver), incluido I²C | [Aviso del paquete](Drivers/STM32F4xx_HAL_Driver/LICENSE.txt) y [BSD-3-Clause](Drivers/STM32F4xx_HAL_Driver/LICENSE.md) | [STMicroelectronics/stm32f4xx-hal-driver](https://github.com/STMicroelectronics/stm32f4xx-hal-driver/tree/v1.8.5) |
 | Arm CMSIS-Core | Core(M) `5.6` según `cmsis_version.h` | Cabeceras del núcleo Cortex-M4 en [`Drivers/CMSIS/Include`](Drivers/CMSIS/Include) | [Apache-2.0](Drivers/CMSIS/LICENSE.txt) | [Arm CMSIS_5](https://github.com/ARM-software/CMSIS_5) y [copia de STM32CubeF4](https://github.com/STMicroelectronics/STM32CubeF4/tree/v1.28.3/Drivers/CMSIS/Include) |
 | STM32F4 CMSIS Device | `2.6.11` según `stm32f4xx.h` | Definiciones de registros e interrupciones del STM32F405 en [`Drivers/CMSIS/Device/ST/STM32F4xx`](Drivers/CMSIS/Device/ST/STM32F4xx) | [Aviso del paquete y Apache-2.0](Drivers/CMSIS/Device/ST/STM32F4xx/LICENSE.txt) | [STMicroelectronics/cmsis-device-f4](https://github.com/STMicroelectronics/cmsis-device-f4/tree/3c77349ce04c8af401454cc51f85ea9a50e34fc1) |
@@ -57,7 +55,7 @@ echo "0 0" > /dev/ttyACM0            # todos parados
 - El motor 1 del modelo es M1 y el motor 2 es M3. Con θ > 0 sube M1: al levantar M1, el roll se hace negativo.
 - `τref = Ki·∫(θref − θ) + Kp·(β·θref − θ) − Kd·θ̇`, saturado a ±0,205 N·m, con anti-windup por clamping.
 - β = 0,7 pondera la referencia en la P: entre la I-PD (β = 0, sin overshoot pero lenta) y el PID de la ec. 5 (β = 1). La D usa θ̇ filtrada a 15 Hz.
-- Ganancias por asignación de polos (ec. 6) con ωn = 3,5 rad/s, ζ = 1, α = 0,5, I = 7,5e-3 kg·m² (estimada) y m·g·d = 0,036 N·m/rad (entre los 0,072 de los primeros ensayos y el ~0 de los últimos). Se cambian con `WN`, `ZETA`, `ALPHA`, `BETA`, `BAR_I` y `MGD` en `control.c`.
+- Ganancias por asignación de polos (ec. 6) con ωn = 3,5 rad/s, ζ = 1, α = 0,5, I = 7,5e-3 kg·m² (estimada) y m·g·d = 0,036 N·m/rad (estimada). Se cambian con `WN`, `ZETA`, `ALPHA`, `BETA`, `BAR_I` y `MGD` en `control.c`.
 - Mezclador: `u1,3 = 920 ± τref / 1,71e-3`, que deja la consigna entre 800 y 1040.
 
 `echo "a" > /dev/ttyACM0` arma el control: los dos motores suben a u0 = 920 en 1 s y después actúa el PID. Con el control armado, `r <grados>` cambia el ángulo de referencia: `r 10` sube M1 10° y `r 0` vuelve a horizontal. Se satura a ±20° y al armar vuelve a 0. Cualquier orden `<motor> <u>` lo desarma, y `0` a secas lo para todo. También se desarma solo si |θ| pasa de 40°.
@@ -72,18 +70,18 @@ Pon la placa en modo DFU con el botón **BOOT**. Cuando aparezca en `dfu-util -l
 
 La IMU avisa de cada muestra nueva por su pin INT1, conectado a `PC3` según la [configuración de Betaflight para la GEPRCF405](https://github.com/betaflight/config/blob/master/configs/GEPR/GEPRCF405/config.h). El driver configura INT1 como pulso push-pull activo en alto.
 
-| Ajuste | Valor del firmware actual |
+| Ajuste | Valor |
 | --- | --- |
 | `PC3` | `GPIO_EXTI3`, etiqueta `GYRO_INT`, flanco de subida, pull-down |
 | NVIC | `EXTI line3 interrupt` activada, prioridad 1 |
 
 ## Barómetro DPS310 en STM32CubeMX
 
-El firmware actual no lee el barómetro. La librería de Infineon y la configuración del bus `I2C2` se conservan para usarlo más adelante. El controlador de Infineon se encarga de los registros del DPS310, sus coeficientes de calibración y la compensación de presión y temperatura.
+El firmware no lee el barómetro, pero incluye la librería de Infineon y deja configurado el bus `I2C2`. El controlador de Infineon se encarga de los registros del DPS310, sus coeficientes de calibración y la compensación de presión y temperatura.
 
 La configuración del bus está en **Connectivity → I2C2 → I2C** de `balancin.ioc`. [Manual de STM32CubeMX](https://www.st.com/resource/en/user_manual/um1718-stm32cubemx-for-stm32-configuration-and-initialization-c-code-generation-stmicroelectronics.pdf)
 
-| Ajuste | Valor del firmware actual |
+| Ajuste | Valor |
 | --- | --- |
 | `I2C2_SCL` | `PB10`, AF4, drenador abierto con pull-up, velocidad Very High |
 | `I2C2_SDA` | `PB11`, AF4, drenador abierto con pull-up, velocidad Very High |

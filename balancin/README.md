@@ -4,7 +4,7 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 | Carpeta | Contenido |
 | --- | --- |
-| [`balancin/`](balancin/) | Firmware de la controladora. Parte de una copia de la de vuelo; el PID está en `controller/control.c`. |
+| [`balancin/`](balancin/) | Firmware de la controladora. El PID está en `controller/control.c`. |
 | [`scripts/`](scripts/) | Monitor, análisis y optimización (tabla de abajo). |
 | `datos/` | CSV de los ensayos, que se versionan. |
 | `figuras/` | Figuras de trabajo. |

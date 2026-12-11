@@ -3,8 +3,7 @@
 Fuentes LaTeX de la memoria del Trabajo Fin de Máster del Máster Universitario
 en Ingeniería de Telecomunicación (MUIT) de la ETSIT-UPM.
 
-La plantilla parte de la del TFG (`hexapod-ros2/memoria_TFG`) y está adaptada a
-la plantilla oficial del MUIT (junio de 2024) y a la normativa de TFT de la
+Sigue la plantilla oficial del MUIT (junio de 2024) y la normativa de TFT de la
 ETSIT.
 
 ## Compilación
@@ -27,7 +26,7 @@ capítulo.
 
 ## Por dónde empezar
 
-1. Rellenar `datos.tex`: título (ahora es provisional), tutor, ponente y
+1. Rellenar `datos.tex`: título, tutor, ponente y
    departamento. Portadas, cabecera, pie y metadatos del PDF salen de ahí.
 2. Escribir sobre los `\pendiente{...}`, que salen en rojo en el PDF. Antes de
    entregar, comprobar que no queda ninguno:
