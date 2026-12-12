@@ -1,57 +1,105 @@
-"""Modelo del balancín con un grado de libertad y dinámica de los motores.
+"""Modelo del balancín: barra de un grado de libertad con dos motores.
 
-Estado x = [θ, θ̇, T₁, T₂] en rad, rad/s y N, con θ > 0 cuando sube M1.
-Entrada u = [u₁, u₂], consignas DShot de los motores M1 y M3.
+Estado   x = [θ, θ̇, T₁, T₂]   ángulo [rad], velocidad angular [rad/s], empujes [N]
+Entrada  u = [u₁, u₂]         consignas DShot de los motores M1 y M3
+θ > 0 cuando sube el lado de M1.
 
-    I·θ̈ = r·(T₁ − T₂) − b·θ̇ − m·g·d·sin θ
-    τ_m·Ṫᵢ = T_ss(uᵢ) − Tᵢ, con T_ss(u) = T₀ + K_u·(u − u₀)
+Barra (CM por encima del eje, d > 0, y centrado en la barra, δ ≈ 0):
+    I·θ̈ = r·(T₁ − T₂) − b·θ̇ + m·g·d·sin θ
+
+Cada motor, de primer orden:
+    τ_m·Ṫᵢ = T_ss(uᵢ) − Tᵢ,   con T_ss(u) = T₀ + K_u·(u − u₀)
 """
 
 import numpy as np
 
 
 class Balancin:
-    """Balancín con sus parámetros mecánicos y los de sus dos motores iguales."""
+    """Balancín con dos motores iguales."""
 
     def __init__(
         self,
-        inercia=5.74748576e-3,
-        b=34.28894456e-3,
-        mgd=0.03428044393,
-        r=0.175,
-        tau_m=0.048,
-        u0=920,
-        T0=2.49,
-        K_u=4.88e-3,
+        inercia=8.74e-3,   # I   [kg·m²]     PROVISIONAL: falta medir
+        b=0.0283,          # b   [N·m·s/rad] PROVISIONAL
+        mgd=0.0326,        # mgd [N·m/rad]   PROVISIONAL falta medir el CM
+        r=0.175,           # r   [m]         distancia del eje a cada motor
+        tau_m=0.048,       # τ_m [s]         constante de tiempo de los motores (medida)
+        u0=920,            # u₀  [DShot]     consigna del punto de trabajo
+        T0=2.49,           # T₀  [N]         empuje de cada motor en u₀ (medido)
+        K_u=4.88e-3,       # K_u [N/DShot]   pendiente del empuje alrededor de u₀ (medida)
     ):
-        # I [kg·m²], b [N·m·s/rad] y mgd [N·m]: ajuste original con bode_balancin.py
-        # sobre 2026-12-11_16-37-52_barrido.csv. El Bode usa −mgd en el denominador;
-        # esta ecuación usa mgd como coeficiente del par restaurador −mgd·sin θ.
         self.inercia = inercia
         self.b = b
         self.mgd = mgd
-        self.r = r  # [m], brazo de cada motor del balancín
-        # Anexo C de la memoria: constante de tiempo [s] y linealización del empuje.
+        self.r = r
         self.tau_m = tau_m
-        self.u0 = u0  # [DShot], punto de trabajo
-        self.T0 = T0  # [N], empuje en el punto de trabajo
-        self.K_u = K_u  # [N/DShot], pendiente cerca del punto de trabajo
+        self.u0 = u0
+        self.T0 = T0
+        self.K_u = K_u
 
     def empuje_estacionario(self, u):
-        """Empuje estacionario en N para una o varias consignas DShot."""
-        u = np.clip(u, 48, 2047)
-        return np.maximum(0.0, self.T0 + self.K_u * (u - self.u0))
+        """Empuje [N] al que tiende cada motor con la consigna u (uno o varios)."""
+        u = np.clip(u, 48, 2047)                  # rango válido de la DShot
+        T_ss = self.T0 + self.K_u * (u - self.u0)  # recta linealizada alrededor de u₀
+        return np.maximum(0.0, T_ss)              # un motor no empuja hacia abajo
 
     def f(self, x, u):
-        """Devuelve [θ̇, θ̈, Ṫ₁, Ṫ₂] para el estado y la entrada del paso."""
+        """Derivadas del estado: devuelve [θ̇, θ̈, Ṫ₁, Ṫ₂]."""
         theta, theta_punto, T1, T2 = x
         T1_ss, T2_ss = self.empuje_estacionario(u)
-        par = self.r * (T1 - T2) - self.b * theta_punto - self.mgd * np.sin(theta)
+
+        # Suma de pares sobre la barra
+        par_motores = self.r * (T1 - T2)
+        par_rozamiento = -self.b * theta_punto
+        par_gravedad = self.mgd * np.sin(theta)
+        par = par_motores + par_rozamiento + par_gravedad
+
         return np.array(
             [
-                theta_punto,
-                par / self.inercia,
-                (T1_ss - T1) / self.tau_m,
-                (T2_ss - T2) / self.tau_m,
+                theta_punto,                   # θ̇
+                par / self.inercia,            # θ̈ = Σpares / I
+                (T1_ss - T1) / self.tau_m,     # Ṫ₁: motor 1 de primer orden
+                (T2_ss - T2) / self.tau_m,     # Ṫ₂: motor 2 de primer orden
             ]
         )
+
+
+class BalancinLineal:
+    """Balancín linealizado con el par de los motores como estado (modelo de diseño).
+
+    Estado   x = [θ, θ̇, τ]   ángulo [rad], velocidad angular [rad/s], par de los motores [N·m]
+    Entrada  u = τ_ref       par pedido por el controlador [N·m]
+
+        ẋ = A·x + B·u
+
+            ⎡   0       1       0    ⎤        ⎡   0   ⎤
+        A = ⎢ mgd/I   −b/I     1/I   ⎥    B = ⎢   0   ⎥
+            ⎣   0       0    −1/τ_m  ⎦        ⎣ 1/τ_m ⎦
+
+    Hipótesis: θ pequeño (sin θ ≈ θ), motores iguales y sin saturación.
+    """
+
+    def __init__(
+        self,
+        inercia=8.74e-3,   # I   [kg·m²]     PROVISIONAL: falta medir
+        b=0.0283,          # b   [N·m·s/rad] PROVISIONAL: falta medir
+        mgd=0.0326,        # mgd [N·m/rad]   PROVISIONAL: falta medir el CM
+        tau_m=0.048,       # τ_m [s]         constante de tiempo de los motores (medida)
+    ):
+        self.inercia = inercia
+        self.b = b
+        self.mgd = mgd
+        self.tau_m = tau_m
+
+        self.A = np.array(
+            [
+                [0.0, 1.0, 0.0],
+                [mgd / inercia, -b / inercia, 1.0 / inercia],
+                [0.0, 0.0, -1.0 / tau_m],
+            ]
+        )
+        self.B = np.array([0.0, 0.0, 1.0 / tau_m])
+
+    def f(self, x, u):
+        """Derivadas del estado: devuelve [θ̇, θ̈, τ̇] = A·x + B·u."""
+        return self.A @ x + self.B * u
