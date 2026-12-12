@@ -5,7 +5,6 @@
     "terminal.integrated.env.linux": {
         "PYTHONPATH": ""
     },
-    "python-envs.defaultEnvManager": "ms-python.python:venv",
     "files.exclude": {
         "**/.git": true,
         "**/.venv": true,
