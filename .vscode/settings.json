@@ -20,5 +20,6 @@
         "**/*.egg-info": true,
         "**/.gitkeep": true
     },
-    "python.testing.cwd": "${workspaceFolder}/dron/simulacion"
+    "python.testing.cwd": "${workspaceFolder}/dron/simulacion",
+    "cmake.sourceDirectory": "/home/jbc/Desktop/uav-flight-controller/proyectos/balancin/balancin"
 }
