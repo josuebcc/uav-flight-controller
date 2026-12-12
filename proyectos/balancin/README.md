@@ -18,13 +18,11 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 ## Entorno
 
-Como en `motor/`, el entorno usa los paquetes del sistema para PyQt5, pyqtgraph y pyserial:
+Se usa el `.venv` común de la raíz del repositorio (ver el [README principal](../../README.md)).
+`requirements.txt` solo documenta lo que usan estos scripts.
 
 ```bash
-cd balancin
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+source ../../.venv/bin/activate
 python scripts/monitor_balancin.py
 python scripts/bode_balancin.py     # el _barrido.csv más reciente
 ```

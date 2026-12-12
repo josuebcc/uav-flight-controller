@@ -16,12 +16,10 @@ lanzar desde cualquier carpeta.
 
 ## Entorno
 
-El entorno usa los paquetes del sistema para PyQt5, pyqtgraph y pyserial:
+Se usa el `.venv` común de la raíz del repositorio (ver el [README principal](../../README.md)).
+`requirements.txt` solo documenta lo que usan estos scripts.
 
 ```bash
-cd motor
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+source ../../.venv/bin/activate
 python scripts/banco_motor.py
 ```
