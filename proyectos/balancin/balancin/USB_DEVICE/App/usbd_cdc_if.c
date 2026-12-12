@@ -22,9 +22,9 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-#include "control.h"
 #include "motors.h"
 #include <stdlib.h>
+#include <string.h>
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -263,58 +263,29 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-  /* "a" arma el control, "r <grados>" cambia el ángulo de referencia, "k <Kp> <Ki> <Kd>"
-   * cambia las ganancias y "0" lo para todo.
-   * Orden de prueba de motores: "<motor> <u>", que desarma el control; motor 1..4, o 0
-   * para los cuatro; u es la consigna DShot: 0 (parado) o 48..2047.
-   * Se ignora cualquier otra cosa. */
-  if (*Len < APP_RX_DATA_SIZE)
+  /* "<motor> <u>" manda la consigna DShot a un motor y para los demás.
+   * Con motor 0 se aplica a los cuatro. "0" basta para pararlos. */
+  if (*Len > 0U && *Len < APP_RX_DATA_SIZE)
   {
     Buf[*Len] = '\0';
+    const char *orden = (const char *)Buf;
+    const char *espacios = " \t\r\n";
     char *resto;
     char *fin;
-    if (Buf[0] == 'a')
+    const unsigned long motor = strtoul(orden, &resto, 10);
+    const float u = strtof(resto, &fin);
+    if (resto != orden && motor <= 4U && fin[strspn(fin, espacios)] == '\0')
     {
-      control_arm();
-    }
-    else if (Buf[0] == 'r')
-    {
-      const float grados = strtof((char *)&Buf[1], &fin);
-      if (fin != (char *)&Buf[1])
+      if (motor == 0U && fin == resto)
       {
-        control_set_ref(grados);
+        motors_stop();
       }
-    }
-    else if (Buf[0] == 'k')
-    {
-      char *p1;
-      char *p2;
-      const float kp = strtof((char *)&Buf[1], &p1);
-      const float ki = strtof(p1, &p2);
-      const float kd = strtof(p2, &fin);
-      if (p1 != (char *)&Buf[1] && p2 != p1 && fin != p2)
+      else if (fin != resto && strspn(resto, espacios) > 0U && u >= 0.0f && u <= 2047.0f)
       {
-        control_set_gains(kp, ki, kd);
-      }
-    }
-    else
-    {
-      const unsigned long motor = strtoul((char *)Buf, &resto, 10);
-      const float u = strtof(resto, &fin);
-      if (resto != (char *)Buf && fin == resto && motor == 0U)
-      {
-        control_disarm(); /* "0" solo */
-      }
-      else if (fin != resto && motor <= 4U && u >= 0.0f && u <= 2047.0f)
-      {
-        control_disarm();
-        for (uint8_t m = 1U; m <= 4U; m++)
-        {
-          if (motor == 0U || motor == m)
-          {
-            motors_set(m, u);
-          }
-        }
+        motors_set_all(motor == 0U || motor == 1U ? u : 0.0f,
+                       motor == 0U || motor == 2U ? u : 0.0f,
+                       motor == 0U || motor == 3U ? u : 0.0f,
+                       motor == 0U || motor == 4U ? u : 0.0f);
       }
     }
   }

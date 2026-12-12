@@ -1,6 +1,6 @@
 # Balancín STM32F405
 
-Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un dato nuevo por su pin de interrupción. Calcula la orientación con x-io Fusion en modo de seis ejes, cierra el lazo PID de actitud, manda DShot300 a los motores y envía la telemetría en texto por USB CDC.
+Este firmware lee la IMU ICM-42688-P de la GEPRCF405 cada vez que avisa de un dato nuevo por su pin de interrupción. Calcula la orientación con x-io Fusion en modo de seis ejes, aplica consignas DShot300 a los motores y envía la telemetría en texto por USB CDC.
 
 ## Librerías del firmware
 
@@ -21,7 +21,9 @@ El proyecto [`balancin.ioc`](balancin.ioc) registra STM32CubeMX `6.19.0` y el pa
 
 ## Telemetría por USB serie
 
-El firmware envía a 10 Hz la línea `EST` con el estado: ángulos roll, pitch y yaw en grados y velocidades de giro p, q y r en °/s. El estimador de estado está en [`controller/estado.c`](controller/estado.c) y se actualiza a 1 kHz en la interrupción de la IMU. La IMU está girada 180° respecto a la flecha de la placa (`CW180_DEG` en Betaflight); `estado.c` lo corrige con `FusionRemap`, así que el estado usa los ejes de la placa: X hacia la flecha, Y a la izquierda y Z hacia arriba. En Linux, se puede leer con `cat /dev/ttyACM0`, usando el puerto que le asigne el sistema a la placa.
+El firmware alterna las líneas `EST` y `MOT` cada 50 ms. Cada una llega a 10 Hz. `EST` contiene los ángulos roll, pitch y yaw en grados y las velocidades de giro p, q y r en °/s. La API ofrece `estado_init()`, `estado_actualizar()` desde la interrupción de la IMU a 1 kHz y `estado_leer()` en rad y rad/s. [API de estado](controller/estado.h)
+
+La IMU está girada 180° respecto a la flecha de la placa (`CW180_DEG` en Betaflight). El estimador lo corrige con `FusionRemap`, de modo que X apunta hacia la flecha, Y hacia la izquierda y Z hacia arriba. En Linux se puede leer la telemetría con `cat /dev/ttyACM0`, usando el puerto que le asigne el sistema a la placa. [Estimador](controller/estado.c)
 
 ## Motores DShot
 
@@ -36,9 +38,9 @@ El firmware manda DShot300 bidireccional a 1 kHz a los cuatro ESC y lee su eRPM.
 
 TIM2 marca el inicio de cada trama y los cuatro motores transmiten a la vez. M1-M3 comparten TIM1: en cada bit, su DMA de update escribe `CCR1`, `CCR2` y `CCR3` en una ráfaga por `DMAR`. Tras la trama, cada canal pasa a captura para leer la respuesta de su ESC. Estos periféricos y pines no deben asignarse en STM32CubeMX.
 
-El control usa solo [`controller/motors.h`](controller/motors.h): `motors_init()`, `motors_set(motor, u)` con `u` la consigna DShot (0 parado, 48-2047), `motors_set_all(u1, u2, u3, u4)`, `motors_stop()` y `motors_rpm(motor)`. Los motores se numeran 1-4 como los pads.
+La API de motores ofrece `motors_init()`, `motors_set(motor, u)`, `motors_set_all(u1, u2, u3, u4)`, `motors_stop()` y `motors_rpm(motor)`. Los motores se numeran del 1 al 4 como los pads. [API DShot](controller/motors.h)
 
-Para probar, se manda por USB `<motor> <u>`: motor `1`-`4`, o `0` para los cuatro; `u` la consigna DShot, `0` (parado) o `48`-`2047`. La línea `MOT`, a 10 Hz, da las rpm de cada motor.
+Por USB, `<motor> <u>` aplica la consigna DShot `u` al motor elegido y para los demás. El número de motor `0` aplica la misma consigna a los cuatro. La consigna es `0` para parar o va de `48` a `2047`. El comando `0` por sí solo para los cuatro motores. La línea `MOT` da las rpm de cada motor.
 
 ```sh
 stty -F /dev/ttyACM0 raw -echo      # que el PC no devuelva a la placa lo que lee
@@ -46,21 +48,6 @@ cat /dev/ttyACM0                     # en otra terminal
 echo "1 920" > /dev/ttyACM0          # M1 en el equilibrio u0 = 920
 echo "0 0" > /dev/ttyACM0            # todos parados
 ```
-
-## Control de actitud
-
-[`controller/control.c`](controller/control.c) implementa el PID y el mezclador de `modelo_balancin.pdf` (apartado 6). Se ejecuta a 1 kHz en la interrupción de la IMU, después del estimador:
-
-- θ = `−roll` y θ̇ = `−p`, el primer valor de `ang_deg` y de `vel_dps` en la línea `EST` cambiados de signo.
-- El motor 1 del modelo es M1 y el motor 2 es M3. Con θ > 0 sube M1: al levantar M1, el roll se hace negativo.
-- `τref = Ki·∫(θref − θ) + Kp·(β·θref − θ) − Kd·θ̇`, saturado a ±0,205 N·m, con anti-windup por clamping.
-- β = 0,7 pondera la referencia en la P: entre la I-PD (β = 0, sin overshoot pero lenta) y el PID de la ec. 5 (β = 1). La D usa θ̇ filtrada a 15 Hz.
-- Ganancias por asignación de polos (ec. 6) con ωn = 3,5 rad/s, ζ = 1, α = 0,5, I = 7,5e-3 kg·m² (estimada) y m·g·d = 0,036 N·m/rad (estimada). Se cambian con `WN`, `ZETA`, `ALPHA`, `BETA`, `BAR_I` y `MGD` en `control.c`.
-- Mezclador: `u1,3 = 920 ± τref / 1,71e-3`, que deja la consigna entre 800 y 1040.
-
-`echo "a" > /dev/ttyACM0` arma el control: los dos motores suben a u0 = 920 en 1 s y después actúa el PID. Con el control armado, `r <grados>` cambia el ángulo de referencia: `r 10` sube M1 10° y `r 0` vuelve a horizontal. Se satura a ±20° y al armar vuelve a 0. Cualquier orden `<motor> <u>` lo desarma, y `0` a secas lo para todo. También se desarma solo si |θ| pasa de 40°.
-
-Con el control armado, la telemetría pasa a ser la línea `CTL` a 200 Hz: `t` (ms), `th`, `thd` y `ref` (grados y °/s), `tau` (N·m) y las rpm de M1 y M3. Desarmado vuelven `EST` y `MOT`.
 
 ## Flasheo
 

@@ -22,7 +22,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "control.h"
 #include "estado.h"
 #include "motors.h"
 #include "usbd_cdc_if.h"
@@ -38,7 +37,6 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define TELEMETRIA_PERIODO_MS 100U /* 10 Hz cada línea; EST y MOT se alternan */
-#define CTL_PERIODO_MS 5U          /* 200 Hz la línea CTL, solo con el control armado */
 #define RAD_A_GRADOS 57.29577951f  /* 180 / pi */
 /* USER CODE END PD */
 
@@ -103,25 +101,6 @@ static void enviar_motores(void)
     (void)CDC_Transmit_FS((uint8_t *)mensaje, (uint16_t)longitud);
   }
 }
-/* Envía el lazo de control por USB (línea CTL): tiempo en ms, ángulo, velocidad y
- * referencia en grados, par pedido en N·m y rpm de M1 y M3. */
-static void enviar_control(const control_data_t *c, uint32_t ahora)
-{
-  static char mensajes[2][96];
-  static unsigned int turno;
-  char *mensaje = mensajes[turno];
-
-  const int longitud = snprintf(mensaje, sizeof(mensajes[0]),
-                                "CTL t=%lu th=%.2f thd=%.1f ref=%.1f tau=%.4f rpm=(%.0f,%.0f)\r\n",
-                                (unsigned long)ahora, c->theta * RAD_A_GRADOS,
-                                c->theta_dot * RAD_A_GRADOS, c->theta_ref * RAD_A_GRADOS,
-                                c->tau_ref, motors_rpm(1), motors_rpm(3));
-  if (longitud > 0 && (size_t)longitud < sizeof(mensajes[0]) &&
-      CDC_Transmit_FS((uint8_t *)mensaje, (uint16_t)longitud) == USBD_OK)
-  {
-    turno ^= 1U;
-  }
-}
 /* USER CODE END 0 */
 
 /**
@@ -171,31 +150,20 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* Telemetría: con el control armado, CTL a 200 Hz; si no, EST y MOT a 10 Hz cada una,
-     * separadas 50 ms. La IMU y el control van en la interrupción. */
+    /* Alterna EST y MOT cada 50 ms. Cada línea se envía a 10 Hz. */
     const uint32_t ahora = HAL_GetTick();
-    if (ahora - ultimo_envio >= CTL_PERIODO_MS)
+    if (ahora - ultimo_envio >= TELEMETRIA_PERIODO_MS / 2U)
     {
-      control_data_t c;
-      control_read(&c);
-      if (c.armed)
+      ultimo_envio = ahora;
+      if (toca_motores)
       {
-        ultimo_envio = ahora;
-        enviar_control(&c, ahora);
+        enviar_motores();
       }
-      else if (ahora - ultimo_envio >= TELEMETRIA_PERIODO_MS / 2U)
+      else
       {
-        ultimo_envio = ahora;
-        if (toca_motores)
-        {
-          enviar_motores();
-        }
-        else
-        {
-          enviar_telemetria();
-        }
-        toca_motores = !toca_motores;
+        enviar_telemetria();
       }
+      toca_motores = !toca_motores;
     }
   }
   /* USER CODE END 3 */
@@ -421,7 +389,6 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
   if (GPIO_Pin == GYRO_INT_Pin)
   {
     estado_actualizar();
-    control_step();
   }
 }
 /* USER CODE END 4 */

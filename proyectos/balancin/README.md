@@ -4,7 +4,8 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 | Carpeta | Contenido |
 | --- | --- |
-| [`balancin/`](balancin/) | Firmware de la controladora. El PID está en `controller/control.c`. |
+| [`balancin/`](balancin/) | Firmware STM32 con mando DShot y estimación de estado. |
+| [`simulacion/`](simulacion/) | Modelo de la barra y los motores e integradores en Python. |
 | [`scripts/monitor_en_directo/`](scripts/monitor_en_directo/) | Monitor en directo por USB y sus CSV en `datos/`. |
 | [`scripts/barrido_frecuencias/`](scripts/barrido_frecuencias/) | Datos y figuras de los barridos históricos. |
 | [`scripts/optimizacion_pid/`](scripts/optimizacion_pid/) | Datos, resúmenes y figuras de las optimizaciones históricas. |

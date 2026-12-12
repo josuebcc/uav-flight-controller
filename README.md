@@ -8,7 +8,7 @@ datos, figuras y modelos), aunque se repita código entre ellos. Lo único comú
 | Proyecto | Contenido |
 | --- | --- |
 | [proyectos/motor/](proyectos/motor/) | Caracterización del motor en banco: firmware DShot300 bidireccional, adquisición, curva de empuje y constante de tiempo. |
-| [proyectos/balancin/](proyectos/balancin/) | Balancín de actitud de un eje: firmware con PID, monitor en tiempo real, Bode, optimización de ganancias y modelo 3D. |
+| [proyectos/balancin/](proyectos/balancin/) | Balancín de actitud de un eje con firmware DShot y estimación de estado, datos de ensayos, modelo 3D y [simulación](proyectos/balancin/simulacion/). |
 | [proyectos/dron/](proyectos/dron/) | Cuadricóptero: firmware de la controladora de vuelo y simulación (`uav_sim`). |
 
 Y dos carpetas comunes:
@@ -29,6 +29,7 @@ python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 python -m pip install -r proyectos/dron/simulacion/requirements-lock.txt pandas scikit-learn
 python -m pip install -e proyectos/dron/simulacion --no-deps
+python -m pip install -e proyectos/balancin/simulacion --no-deps
 echo "import mpl_toolkits" > .venv/lib/python3.12/site-packages/mpl_toolkits_venv.pth
 ```
 
