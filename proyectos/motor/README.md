@@ -5,14 +5,12 @@ Caracterización del motor en banco: curva de empuje T(u), T(ω) y constante de 
 | Carpeta o archivo | Contenido |
 | --- | --- |
 | [`caracterizador_de_motor/`](caracterizador_de_motor/) | Firmware de la controladora: DShot300 bidireccional y consola USB CDC. |
-| [`scripts/banco_motor.py`](scripts/banco_motor.py) | Adquisición por USB serie, control de ensayos y gráficas en directo. Guarda los CSV en `datos/`. |
-| [`scripts/curva_dshot_w_T.py`](scripts/curva_dshot_w_T.py) | Ajustes T = c_T·ω² y T(u) del barrido DShot. |
-| [`scripts/procesadopolo.py`](scripts/procesadopolo.py) | Constante de tiempo y polo del motor a partir de los escalones. |
-| `datos/` | CSV de los ensayos, que se versionan. |
-| `figuras/` | Figuras de trabajo (PNG y PDF). Las de la memoria se escriben también en `memoria_TFM/capitulos/anexos/figuras/`. |
+| [`scripts/adquisicion_ensayos/`](scripts/adquisicion_ensayos/) | Banco por USB serie, gráficas en directo y nuevas grabaciones en `datos/`. |
+| [`scripts/curva_empuje/`](scripts/curva_empuje/) | Ajustes T = c_T·ω² y T(u), con el CSV del barrido DShot. |
+| [`scripts/constante_tiempo/`](scripts/constante_tiempo/) | Ajuste de la constante de tiempo y el polo, con los CSV de escalones y las figuras de trabajo. |
 
-Los scripts encuentran `datos/`, `figuras/` y `memoria_TFM/` por sí mismos, así que se pueden
-lanzar desde cualquier carpeta.
+Cada script encuentra sus datos junto a él y se puede lanzar desde cualquier carpeta.
+Las figuras de la memoria se escriben en `memoria_TFM/capitulos/anexos/figuras/`.
 
 ## Entorno
 
@@ -21,5 +19,5 @@ Se usa el `.venv` común de la raíz del repositorio (ver el [README principal](
 
 ```bash
 source ../../.venv/bin/activate
-python scripts/banco_motor.py
+python scripts/adquisicion_ensayos/banco_motor.py
 ```

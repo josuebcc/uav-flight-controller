@@ -5,30 +5,25 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 | Carpeta | Contenido |
 | --- | --- |
 | [`balancin/`](balancin/) | Firmware de la controladora. El PID está en `controller/control.c`. |
-| [`scripts/`](scripts/) | Monitor, análisis y optimización (tabla de abajo). |
-| `datos/` | CSV de los ensayos, que se versionan. |
-| `figuras/` | Figuras de trabajo. |
+| [`scripts/monitor_en_directo/`](scripts/monitor_en_directo/) | Monitor en directo por USB y sus CSV en `datos/`. |
+| [`scripts/barrido_frecuencias/`](scripts/barrido_frecuencias/) | Datos y figuras de los barridos históricos. |
+| [`scripts/optimizacion_pid/`](scripts/optimizacion_pid/) | Datos, resúmenes y figuras de las optimizaciones históricas. |
 | [`cad/`](cad/) | Modelo 3D: `balancin.f3d` (Fusion 360), `balancin.step` y una malla STL por pieza en `piezas/`. |
 
-| Script | Qué hace |
-| --- | --- |
-| [`monitor_balancin.py`](scripts/monitor_balancin.py) | Ventana en tiempo real: θ, θref, θ̇, τref y rpm. Arma, para, cambia la referencia, genera senoidales y el barrido en frecuencia, y graba CSV en `datos/`. |
-| [`bode_balancin.py`](scripts/bode_balancin.py) | A partir de un `_barrido.csv`: Bode de T = θ/θref, G = θ/τref y L = C·G, ajuste de τm, I, b y m·g·d, y ωc y phase margin medidos. La figura va a `figuras/`. |
-| [`optimizar_pid.py`](scripts/optimizar_pid.py) | Optimización bayesiana de Kp, Ki y Kd en el balancín real (proceso gaussiano y mejora esperada). Guarda `_optimizacion.csv`, el resumen y la figura. |
+## Monitor en directo
 
-## Entorno
+El monitor muestra θ, θ̇ y las rpm de M1 y M3 a partir de `EST` y `MOT`. Permite parar
+los motores y grabar la sesión en un CSV. El armado y las referencias, incluida la señal
+senoidal manual, requieren un firmware con PID. [Monitor](scripts/monitor_en_directo/monitor_balancin.py)
 
 Se usa el `.venv` común de la raíz del repositorio (ver el [README principal](../../README.md)).
-`requirements.txt` solo documenta lo que usan estos scripts.
+`requirements.txt` documenta las dependencias del monitor.
 
 ```bash
 source ../../.venv/bin/activate
-python scripts/monitor_balancin.py
-python scripts/bode_balancin.py     # el _barrido.csv más reciente
+python scripts/monitor_en_directo/monitor_balancin.py
 ```
 
-## Barrido en frecuencia
+## Datos de los barridos en frecuencia
 
-Con el control armado, el botón **BARRIDO EN FRECUENCIA** manda θref = A·sin(2π·f·t) en 0,1 · 0,2 · 0,3 · 0,5 · 0,7 · 1 · 1,5 · 2 · 3 Hz, con 8 periodos en cada una (unos 3 min y cuarto). La amplitud es de 5°, y de 3° y 2° en las frecuencias altas para que el par no sature. Se graba solo en un `_barrido.csv`, y la columna `f_seno_hz` indica la frecuencia de cada fila.
-
-Si las ganancias de `control.c` cambian, hay que actualizar `KP`, `KI`, `KD` y `BETA` al principio de `bode_balancin.py`.
+Los ensayos archivados usaron θref = A·sin(2π·f·t) en 0,1 · 0,2 · 0,3 · 0,5 · 0,7 · 1 · 1,5 · 2 · 3 Hz, con 8 periodos por frecuencia. La amplitud fue de 5°, con 3° y 2° en las frecuencias altas para evitar la saturación del par. La columna `f_seno_hz` de `_barrido.csv` indica la frecuencia de cada fila.

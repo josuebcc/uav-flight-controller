@@ -2,11 +2,9 @@
 
 Lee lo que manda el firmware de balancin/balancin por el puerto serie:
   - CTL (200 Hz, con el control armado): theta, theta_dot, theta_ref, tau_ref y rpm de M1 y M3.
-  - EST y MOT (10 Hz cada una, desarmado): ángulo, velocidad y rpm.
-y manda las órdenes "a" (armar), "0" (parar) y "r <grados>" (referencia), también
-como senoidal: centro + A·sin(2π·f·t), enviada a 50 Hz. El barrido en frecuencia recorre
-BARRIDO con PERIODOS periodos en cada frecuencia y lo graba en un CSV (_barrido.csv), que
-analiza bode_balancin.py.
+  - EST y MOT (10 Hz cada una): ángulo, velocidad y rpm.
+Envía "0" para parar los motores. El firmware con PID también admite
+"a" para armar y "r <grados>" para fijar una referencia constante o senoidal a 50 Hz.
 
 El puerto se elige en la ventana (por defecto, la placa: STM32 0483:5740).
 Teclas: Espacio o Esc = PARAR. Al cerrar la ventana también se manda "0".
@@ -26,18 +24,13 @@ import serial.tools.list_ports
 from PyQt5 import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
-CARPETA_DATOS = Path(__file__).resolve().parents[1] / "datos"
+CARPETA_DATOS = Path(__file__).resolve().parent / "datos"
 VENTANA_S = 20.0                  # segundos visibles en las gráficas
 MAX_PUNTOS = int(200 * VENTANA_S)  # CTL llega a 200 Hz
-TAU_MAX = 205.0                   # mN·m, saturación del par en control.c
+TAU_MAX = 205.0                   # mN·m, saturación del par en el firmware con PID
 TOPE = 30.0                       # grados, topes mecánicos
-REF_MAX = 20.0                    # grados, el firmware satura la referencia a ±20°
+REF_MAX = 20.0                    # grados, límite de referencia del firmware con PID
 SENO_PERIODO_MS = 20              # la senoidal se manda a 50 Hz
-# Barrido en frecuencia: (f en Hz, amplitud en grados). Desde 1,5 Hz se baja la amplitud
-# para que el par no sature (±205 mN·m). Unos 3 min y cuarto en total.
-BARRIDO = [(0.1, 5.0), (0.2, 5.0), (0.3, 5.0), (0.5, 5.0), (0.7, 5.0), (1.0, 5.0),
-           (1.5, 3.0), (2.0, 3.0), (3.0, 2.0)]
-PERIODOS = 8                      # periodos por frecuencia; el análisis descarta el primero
 
 CTL = re.compile(r"CTL t=(\d+) th=([-\d.]+) thd=([-\d.]+) ref=([-\d.]+) tau=([-\d.]+) rpm=\(([\d.]+),([\d.]+)\)")
 EST = re.compile(r"EST ang_deg=\(([-\d.]+),[-\d.]+,[-\d.]+\) vel_dps=\(([-\d.]+)")
@@ -150,14 +143,6 @@ class Monitor(QtWidgets.QMainWindow):
         self.seno.setCheckable(True)
         self.pintar_seno()
         panel.addWidget(self.seno)
-        self.barrido = self.boton("", self.alternar_barrido)
-        self.barrido.setCheckable(True)
-        self.pintar_barrido()
-        panel.addWidget(self.barrido)
-        self.barrido_info = QtWidgets.QLabel("")
-        panel.addWidget(self.barrido_info)
-        self.barrido_i = None  # índice de BARRIDO en marcha; None = sin barrido
-        self.barrido_graba = False
         self.fase = 0.0
         self.t_seno = 0.0
         panel.addSpacing(15)
@@ -265,8 +250,6 @@ class Monitor(QtWidgets.QMainWindow):
             self.desconectar("Se perdió la conexión con la placa")
 
     def parar(self):
-        if self.barrido_i is not None:
-            self.fin_barrido()
         self.seno.setChecked(False)  # también para la senoidal
         self.pintar_seno()
         self.enviar("0")
@@ -281,54 +264,8 @@ class Monitor(QtWidgets.QMainWindow):
             self.t_seno = time.monotonic()
         else:
             self.referencia(self.seno_c.value())  # al acabar, vuelve al centro
-            if self.barrido_i is not None:
-                self.fin_barrido()
         self.setFocus()
         self.pintar_seno()
-
-    def alternar_barrido(self):
-        if not self.barrido.isChecked():
-            self.fin_barrido()
-            return
-        if time.monotonic() - self.t0 - self.ultimo_ctl > 0.3:
-            self.barrido.setChecked(False)
-            self.statusBar().showMessage("Arma el control antes de empezar el barrido", 5000)
-            return
-        self.barrido_i = 0
-        self.seno_f.setValue(BARRIDO[0][0])
-        self.seno_a.setValue(BARRIDO[0][1])
-        self.seno_f.setEnabled(False)
-        self.seno_a.setEnabled(False)
-        if not self.grabar.isChecked():  # el barrido se graba en su propio CSV
-            self.grabar.setChecked(True)
-            self.alternar_grabacion()
-            self.barrido_graba = True
-        self.seno.setChecked(True)
-        self.alternar_seno()
-        self.pintar_barrido()
-
-    def fin_barrido(self):
-        self.barrido_i = None
-        self.seno_f.setEnabled(True)
-        self.seno_a.setEnabled(True)
-        if self.seno.isChecked():
-            self.seno.setChecked(False)
-            self.alternar_seno()
-        if self.barrido_graba:
-            self.grabar.setChecked(False)
-            self.alternar_grabacion()
-            self.barrido_graba = False
-        self.barrido.setChecked(False)
-        self.barrido_info.setText("")
-        self.pintar_barrido()
-
-    def pintar_barrido(self):
-        if self.barrido.isChecked():
-            texto, color = "■  PARAR BARRIDO", "#c62828"
-        else:
-            texto, color = "▶  BARRIDO EN FRECUENCIA", "#ef6c00"
-        self.barrido.setText(texto)
-        self.barrido.setStyleSheet(f"background:{color}; color:white; font-weight:bold; font-size:14px; padding:8px;")
 
     def pintar_seno(self):
         if self.seno.isChecked():
@@ -345,29 +282,13 @@ class Monitor(QtWidgets.QMainWindow):
         ahora = time.monotonic()
         self.fase += 2.0 * math.pi * self.seno_f.value() * (ahora - self.t_seno)
         self.t_seno = ahora
-        if self.barrido_i is not None:
-            # Cada frecuencia acaba en un número entero de periodos (sin = 0): el cambio no da saltos.
-            if self.fase >= 2.0 * math.pi * PERIODOS:
-                self.fase -= 2.0 * math.pi * PERIODOS
-                self.barrido_i += 1
-                if self.barrido_i == len(BARRIDO):
-                    self.fin_barrido()
-                    return
-                self.seno_f.setValue(BARRIDO[self.barrido_i][0])
-                self.seno_a.setValue(BARRIDO[self.barrido_i][1])
-            f = BARRIDO[self.barrido_i][0]
-            periodo = int(self.fase / (2.0 * math.pi)) + 1
-            quedan = (PERIODOS - self.fase / (2.0 * math.pi)) / f + sum(PERIODOS / g for g, _ in BARRIDO[self.barrido_i + 1:])
-            self.barrido_info.setText(f"{f:g} Hz ({self.barrido_i + 1}/{len(BARRIDO)}), periodo {periodo}/{PERIODOS}"
-                                      f"\nquedan {quedan:.0f} s")
         ref = self.seno_c.value() + self.seno_a.value() * math.sin(self.fase)
         self.enviar(f"r {max(-REF_MAX, min(REF_MAX, ref)):.2f}")
 
     def alternar_grabacion(self):
         if self.grabar.isChecked():
             CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
-            nombre = "barrido" if self.barrido_i is not None else "balancin"
-            ruta = CARPETA_DATOS / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_{nombre}.csv"
+            ruta = CARPETA_DATOS / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_balancin.csv"
             self.archivo = open(ruta, "w", newline="", buffering=1)  # por líneas: no se pierde nada si se cierra de golpe
             self.escritor = csv.writer(self.archivo)
             self.escritor.writerow(COLUMNAS)
@@ -406,7 +327,7 @@ class Monitor(QtWidgets.QMainWindow):
                                tau=float(tau) * 1000.0, m1=float(m1), m3=float(m3))
                 self.ultimo_ctl = t
             elif m := EST.match(s):
-                # theta = -roll y theta_dot = -p, como en controller/control.c
+                # El ángulo es positivo cuando sube M1: θ = −roll y θ̇ = −p.
                 valores = dict(th=-float(m[1]), thd=-float(m[2]))
             elif m := MOT.match(s):
                 valores = dict(m1=float(m[1]), m3=float(m[2]))
@@ -433,9 +354,6 @@ class Monitor(QtWidgets.QMainWindow):
             self.estado.setStyleSheet("color:#c62828;")
         else:
             armado = t - self.ultimo_ctl < 0.3  # CTL solo llega con el control armado
-            if self.barrido_i is not None and not armado:
-                self.fin_barrido()  # se desarmó (p. ej. por el corte de 40°): no seguir mandando referencias
-                self.statusBar().showMessage("Barrido interrumpido: el control se desarmó", 10000)
             self.estado.setText("ARMADO" if armado else "DESARMADO")
             self.estado.setStyleSheet(f"color:{'#2e7d32' if armado else '#555'};")
 

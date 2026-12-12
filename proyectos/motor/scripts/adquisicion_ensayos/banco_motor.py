@@ -13,8 +13,8 @@ from PyQt5 import QtWidgets, QtCore, QtGui
 import pyqtgraph as pg
 from datetime import datetime
 
-# Los CSV se guardan en motor/datos/, se ejecute desde donde se ejecute
-CARPETA_DATOS = Path(__file__).resolve().parents[1] / "datos"
+# Los CSV se guardan junto al script, en datos/, desde cualquier carpeta.
+CARPETA_DATOS = Path(__file__).resolve().parent / "datos"
 
 
 def ruta_ensayo(descripcion):
