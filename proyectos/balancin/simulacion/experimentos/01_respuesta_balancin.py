@@ -20,8 +20,6 @@ from balancin_sim.simulacion import simular_lazo_cerrado
 H_CONTROL = 1e-3   # periodo del controlador [s]
 H_FISICA = 1e-4    # paso del integrador [s]
 T_FINAL = 10.0     # duración de la simulación [s]
-T_ESCALON = 1.0    # instante del escalón [s]
-THETA_REF = np.deg2rad(5)  # amplitud del escalón [rad]
 
 # ---------------------------------------------------------------- Plantas
 planta_real = Balancin()
@@ -60,7 +58,15 @@ def control_motores(x, referencias, pid, filtro):
 
 # ---------------------------------------------------------------- Simulaciones
 numero_pasos = round(T_FINAL / H_CONTROL)
-referencias = np.where(np.arange(numero_pasos) * H_CONTROL >= T_ESCALON, THETA_REF, 0.0)
+
+#FUNCIÓN DE EXCITACIÓN
+def referencia(t):
+    """θ_ref [rad] en el instante t [s]. """
+    return np.deg2rad(15) * np.cos(2 * np.pi * 1.5 * t)
+
+numero_pasos = round(T_FINAL / H_CONTROL)
+t_control = np.arange(numero_pasos) * H_CONTROL
+referencias = np.array([referencia(tk) for tk in t_control])  # una por periodo de control
 
 t, x_lineal, tau_lineal = simular_lazo_cerrado(
     rk4_step,
@@ -114,9 +120,5 @@ ax[2].set_xlabel("t [s]")
 ax[2].legend()
 ax[2].grid(True, alpha=0.3)
 
-fig.suptitle(
-    f"Escalón de {np.rad2deg(THETA_REF):.0f}°: ζ = {ZETA}, α = {ALPHA}, "
-    f"ωn = {WN} rad/s, β = {BETA}"
-)
 fig.tight_layout()
 plt.show()
