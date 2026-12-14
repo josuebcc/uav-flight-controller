@@ -21,9 +21,9 @@ El proyecto [`balancin.ioc`](balancin.ioc) registra STM32CubeMX `6.19.0` y el pa
 
 ## Telemetría por USB serie
 
-El firmware alterna las líneas `EST` y `MOT` cada 50 ms. Cada una llega a 10 Hz. `EST` contiene los ángulos roll, pitch y yaw en grados y las velocidades de giro p, q y r en °/s. La API ofrece `estado_init()`, `estado_actualizar()` desde la interrupción de la IMU a 1 kHz y `estado_leer()` en rad y rad/s. [API de estado](controller/estado.h)
+El firmware envía una línea `TEL` cada 5 ms (200 Hz), armado o no: `TEL t=<ms> arm=<0|1> ang=(roll,pitch,yaw) vel=(p,q,r) ref=<°> tau=<N·m> u=(M1,M3) rpm=(M1,M2,M3,M4) k=(Kp,Ki,Kd,β)`, con ángulos en grados y velocidades en °/s. La API ofrece `estado_init()`, `estado_actualizar()` desde la interrupción de la IMU a 1 kHz y `estado_leer()` en rad y rad/s. [API de estado](controller/inc/estado.h)
 
-La IMU está girada 180° respecto a la flecha de la placa (`CW180_DEG` en Betaflight). El estimador lo corrige con `FusionRemap`, de modo que X apunta hacia la flecha, Y hacia la izquierda y Z hacia arriba. En Linux se puede leer la telemetría con `cat /dev/ttyACM0`, usando el puerto que le asigne el sistema a la placa. [Estimador](controller/estado.c)
+La IMU está girada 180° respecto a la flecha de la placa (`CW180_DEG` en Betaflight). El estimador lo corrige con `FusionRemap`, de modo que los ejes del cuerpo son FRD, como en Quan Quan: X apunta hacia la flecha, Y hacia la derecha y Z hacia abajo. Fusion usa la convención NED y los ángulos de Euler ZYX. En Linux se puede leer la telemetría con `cat /dev/ttyACM0`, usando el puerto que le asigne el sistema a la placa. [Estimador](controller/src/estado.c)
 
 ## Motores DShot
 
@@ -38,20 +38,21 @@ El firmware manda DShot300 bidireccional a 1 kHz a los cuatro ESC y lee su eRPM.
 
 TIM2 marca el inicio de cada trama y los cuatro motores transmiten a la vez. M1-M3 comparten TIM1: en cada bit, su DMA de update escribe `CCR1`, `CCR2` y `CCR3` en una ráfaga por `DMAR`. Tras la trama, cada canal pasa a captura para leer la respuesta de su ESC. Estos periféricos y pines no deben asignarse en STM32CubeMX.
 
-La API de motores ofrece `motors_init()`, `motors_set(motor, u)`, `motors_set_all(u1, u2, u3, u4)`, `motors_stop()` y `motors_rpm(motor)`. Los motores se numeran del 1 al 4 como los pads. [API DShot](controller/motors.h)
+La API de motores ofrece `motors_init()`, `motors_set(motor, u)`, `motors_set_all(u1, u2, u3, u4)`, `motors_stop()` y `motors_rpm(motor)`. Los motores se numeran del 1 al 4 como los pads. [API DShot](controller/inc/motors.h)
 
-Por USB, `<motor> <u>` aplica la consigna DShot `u` al motor elegido y para los demás. El número de motor `0` aplica la misma consigna a los cuatro. La consigna es `0` para parar o va de `48` a `2047`. El comando `0` por sí solo para los cuatro motores. La línea `MOT` da las rpm de cada motor.
+Por USB, `1` enciende el control de roll, `0` lo apaga y para los motores y `r <grados>` fija la referencia de roll (saturada a ±20°). `k <Kp> <Ki> <Kd> <β>` cambia las ganancias del PID en marcha, sin borrar la integral. `dfu` entra en el bootloader para flashear (solo con el control apagado).
 
 ```sh
 stty -F /dev/ttyACM0 raw -echo      # que el PC no devuelva a la placa lo que lee
 cat /dev/ttyACM0                     # en otra terminal
-echo "1 920" > /dev/ttyACM0          # M1 en el equilibrio u0 = 920
-echo "0 0" > /dev/ttyACM0            # todos parados
+echo "1" > /dev/ttyACM0              # enciende el control
+echo "r 5" > /dev/ttyACM0            # referencia de 5°
+echo "0" > /dev/ttyACM0              # apaga y para los motores
 ```
 
 ## Flasheo
 
-Pon la placa en modo DFU con el botón **BOOT**. Cuando aparezca en `dfu-util -l`, lanza la tarea **Compilar y flashear** de VS Code.
+Lanza la tarea **Compilar y flashear** de VS Code con el monitor cerrado y el control apagado. La tarea manda `dfu` por el puerto serie: el firmware deja una marca en un registro de backup del RTC, se reinicia y salta al bootloader DFU de la STM32, sin pulsar **BOOT**. Si la placa no responde (firmware antiguo o colgado), conéctala con **BOOT** pulsado y vuelve a lanzar la tarea.
 
 ## Interrupción de la IMU en STM32CubeMX
 

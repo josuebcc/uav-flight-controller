@@ -53,6 +53,9 @@ extern "C" {
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
+/* Pide entrar en el bootloader DFU de la STM32 (orden "dfu" por USB), sin pulsar BOOT.
+ * Solo se hace con el control apagado; lo atiende el bucle principal. */
+void dfu_pedir(void);
 
 /* USER CODE END EFP */
 

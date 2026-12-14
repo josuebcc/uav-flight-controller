@@ -22,9 +22,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "control.h"
 #include "estado.h"
 #include "motors.h"
 #include "usbd_cdc_if.h"
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 /* USER CODE END Includes */
@@ -36,8 +38,12 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define TELEMETRIA_PERIODO_MS 100U /* 10 Hz cada línea; EST y MOT se alternan */
-#define RAD_A_GRADOS 57.29577951f  /* 180 / pi */
+#define PERIODO_TEL_MS 5U         /* línea TEL a 200 Hz */
+#define RAD_A_GRADOS 57.29577951f /* 180 / pi */
+/* Entrar en DFU sin BOOT: se deja esta marca en un registro de backup del RTC (sobrevive al
+ * reset), se reinicia y, al arrancar, main() salta al bootloader de sistema de la STM32. */
+#define DFU_MARCA       0xDF00B007u
+#define DFU_SISTEMA     0x1FFF0000u /* bootloader de sistema (ROM) del STM32F405 */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -68,38 +74,104 @@ static void MX_I2C2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* Envía el estado por USB (línea EST). */
-static void enviar_telemetria(void)
-{
-  /* El USB usa el búfer hasta terminar de enviarlo: se alternan dos. */
-  static char mensajes[2][128];
-  static unsigned int turno;
-  char *mensaje = mensajes[turno];
+/* DFU sin BOOT ---------------------------------------------------------------*/
+static volatile bool dfu_pedido; /* lo pone la orden "dfu" (interrupción del USB) */
 
-  estado_t estado;
-  estado_leer(&estado);
-  const int longitud = snprintf(mensaje, sizeof(mensajes[0]),
-                                "EST ang_deg=(%.2f,%.2f,%.2f) vel_dps=(%.2f,%.2f,%.2f)\r\n",
-                                estado.roll * RAD_A_GRADOS, estado.pitch * RAD_A_GRADOS,
-                                estado.yaw * RAD_A_GRADOS, estado.p * RAD_A_GRADOS,
-                                estado.q * RAD_A_GRADOS, estado.r * RAD_A_GRADOS);
-  if (longitud > 0 && (size_t)longitud < sizeof(mensajes[0]) &&
-      CDC_Transmit_FS((uint8_t *)mensaje, (uint16_t)longitud) == USBD_OK)
+void dfu_pedir(void)
+{
+  dfu_pedido = true;
+}
+
+/* Al arrancar, antes de HAL_Init(): si está la marca, la borra y salta al bootloader DFU. */
+static void dfu_saltar_si_toca(void)
+{
+  __HAL_RCC_PWR_CLK_ENABLE();
+  HAL_PWR_EnableBkUpAccess(); /* acceso a los registros de backup del RTC */
+  if (RTC->BKP0R != DFU_MARCA)
+  {
+    return; /* arranque normal */
+  }
+  RTC->BKP0R = 0U; /* la próxima vez, arranque normal */
+
+  /* Con el micro recién reiniciado no hay periféricos ni interrupciones en marcha: */
+  __HAL_RCC_SYSCFG_CLK_ENABLE();
+  __HAL_SYSCFG_REMAPMEMORY_SYSTEMFLASH();                     /* la ROM del bootloader en 0x0 */
+  __set_MSP(*(volatile uint32_t *)DFU_SISTEMA);                /* su pila */
+  void (*bootloader)(void) = (void (*)(void))(*(volatile uint32_t *)(DFU_SISTEMA + 4U));
+  bootloader();                                                /* no vuelve */
+}
+
+/* En el bucle principal: si se pidió DFU y el control está apagado, deja la marca y reinicia. */
+static void dfu_atender(void)
+{
+  if (!dfu_pedido)
+  {
+    return;
+  }
+  dfu_pedido = false;
+  if (control_leer().armado)
+  {
+    return; /* nunca con los motores en marcha */
+  }
+  motors_stop();
+  HAL_Delay(20);           /* que salgan las tramas de parada */
+  RTC->BKP0R = DFU_MARCA;
+  NVIC_SystemReset();
+}
+
+/* Telemetría por USB --------------------------------------------------------*/
+
+/* Envía una línea con formato printf. El USB usa el búfer hasta terminar de
+ * enviarlo, así que se alternan dos. Si el USB está ocupado, la línea se
+ * descarta (no bloquea). */
+static void enviar_linea(const char *formato, ...)
+{
+  static char buffers[2][192];
+  static unsigned int turno;
+  char *linea = buffers[turno];
+
+  va_list args;
+  va_start(args, formato);
+  const int longitud = vsnprintf(linea, sizeof(buffers[0]), formato, args);
+  va_end(args);
+
+  if (longitud > 0 && (size_t)longitud < sizeof(buffers[0]) &&
+      CDC_Transmit_FS((uint8_t *)linea, (uint16_t)longitud) == USBD_OK)
   {
     turno ^= 1U;
   }
 }
 
-/* Envía la velocidad de los motores por USB (línea MOT), en rpm. */
-static void enviar_motores(void)
+/* TEL: estado global en una línea.
+ *   t (ms), arm (0/1), ang = roll, pitch, yaw (°), vel = p, q, r (°/s),
+ *   ref = referencia de roll (°), tau = par pedido (N·m),
+ *   u = consignas DShot de M1 y M3, rpm = los cuatro motores,
+ *   k = ganancias del PID en uso (Kp, Ki, Kd, β). */
+static void enviar_tel(void)
 {
-  static char mensaje[96];
-  const int longitud = snprintf(mensaje, sizeof(mensaje), "MOT rpm=(%.0f,%.0f,%.0f,%.0f)\r\n",
-                                motors_rpm(1), motors_rpm(2), motors_rpm(3), motors_rpm(4));
-  if (longitud > 0 && (size_t)longitud < sizeof(mensaje))
+  const control_tel_t c = control_leer();
+  const estado_t e = estado_leer();
+  enviar_linea("TEL t=%lu arm=%d ang=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f) "
+               "ref=%.2f tau=%.4f u=(%.0f,%.0f) rpm=(%.0f,%.0f,%.0f,%.0f) "
+               "k=(%.4f,%.4f,%.4f,%.3f)\r\n",
+               (unsigned long)c.t_ms, c.armado ? 1 : 0,
+               e.roll * RAD_A_GRADOS, e.pitch * RAD_A_GRADOS, e.yaw * RAD_A_GRADOS,
+               e.p * RAD_A_GRADOS, e.q * RAD_A_GRADOS, e.r * RAD_A_GRADOS,
+               c.roll_ref * RAD_A_GRADOS, c.tau_ref, c.u1, c.u3,
+               motors_rpm(1), motors_rpm(2), motors_rpm(3), motors_rpm(4),
+               c.ganancias.kp, c.ganancias.ki, c.ganancias.kd, c.ganancias.beta);
+}
+
+/* true si han pasado periodo_ms desde *ultimo (y lo actualiza). */
+static bool pasaron_ms(uint32_t *ultimo, uint32_t periodo_ms)
+{
+  const uint32_t ahora = HAL_GetTick();
+  if (ahora - *ultimo < periodo_ms)
   {
-    (void)CDC_Transmit_FS((uint8_t *)mensaje, (uint16_t)longitud);
+    return false;
   }
+  *ultimo = ahora;
+  return true;
 }
 /* USER CODE END 0 */
 
@@ -111,7 +183,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  dfu_saltar_si_toca(); /* lo primero: si se pidió DFU, al bootloader */
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -137,10 +209,10 @@ int main(void)
   MX_SPI3_Init();
   MX_I2C2_Init();
   /* USER CODE BEGIN 2 */
-  (void)estado_init(); /* desde aquí, GYRO_INT llama a estado_actualizar() */
-  motors_init(); /* los cuatro motores empiezan parados */
+  motors_init();       /* los cuatro motores empiezan parados */
+  control_init();      /* control desarmado */
+  (void)estado_init(); /* lo último: desde aquí, GYRO_INT llama a estado_actualizar() y control_paso() */
   uint32_t ultimo_envio = HAL_GetTick();
-  bool toca_motores = false;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -150,20 +222,12 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* Alterna EST y MOT cada 50 ms. Cada línea se envía a 10 Hz. */
-    const uint32_t ahora = HAL_GetTick();
-    if (ahora - ultimo_envio >= TELEMETRIA_PERIODO_MS / 2U)
+    dfu_atender(); /* orden "dfu" por USB */
+
+    /* Telemetría: una línea TEL cada 5 ms. */
+    if (pasaron_ms(&ultimo_envio, PERIODO_TEL_MS))
     {
-      ultimo_envio = ahora;
-      if (toca_motores)
-      {
-        enviar_motores();
-      }
-      else
-      {
-        enviar_telemetria();
-      }
-      toca_motores = !toca_motores;
+      enviar_tel();
     }
   }
   /* USER CODE END 3 */
@@ -388,7 +452,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
   if (GPIO_Pin == GYRO_INT_Pin)
   {
-    estado_actualizar();
+    estado_actualizar(); /* nueva muestra de la IMU y orientación */
+    control_paso();      /* un paso del lazo con esa muestra */
   }
 }
 /* USER CODE END 4 */

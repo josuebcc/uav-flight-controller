@@ -5,7 +5,10 @@
             "label": "Configurar Debug",
             "type": "process",
             "command": "cmake",
-            "args": ["--preset", "Debug"],
+            "args": [
+                "--preset",
+                "Debug"
+            ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -15,19 +18,26 @@
             "label": "Compilar Debug",
             "type": "process",
             "command": "cmake",
-            "args": ["--build", "--preset", "Debug"],
+            "args": [
+                "--build",
+                "--preset",
+                "Debug"
+            ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
             "dependsOn": "Configurar Debug",
-            "problemMatcher": ["$gcc"]
+            "problemMatcher": [
+                "$gcc"
+            ]
         },
         {
             "label": "Generar binario DFU",
             "type": "process",
             "command": "arm-none-eabi-objcopy",
             "args": [
-                "-O", "binary",
+                "-O",
+                "binary",
                 "build/Debug/balancin.elf",
                 "build/Debug/balancin.bin"
             ],
@@ -38,19 +48,35 @@
             "problemMatcher": []
         },
         {
+            "label": "Entrar en DFU",
+            "type": "shell",
+            "command": "if dfu-util -l 2>/dev/null | grep -q 0483:df11; then echo 'Ya está en DFU'; exit 0; fi; puerto=$(ls /dev/serial/by-id/*STMicro* /dev/ttyACM* 2>/dev/null | head -n 1); if [ -n \"$puerto\" ]; then echo \"Pidiendo DFU por $puerto\"; printf 'dfu\\n' > \"$puerto\" || echo 'No se pudo escribir en el puerto (¿monitor abierto?)'; fi; for i in $(seq 1 50); do dfu-util -l 2>/dev/null | grep -q 0483:df11 && echo 'Placa en DFU' && exit 0; sleep 0.1; done; echo 'La placa no ha entrado en DFU: cierra el monitor, apaga el control (OFF) o pulsa BOOT al conectarla'; exit 1",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "Compilar y flashear",
             "type": "process",
             "command": "dfu-util",
             "args": [
-                "-d", "0483:df11",
-                "-a", "0",
-                "-s", "0x08000000:leave",
-                "-D", "build/Debug/balancin.bin"
+                "-d",
+                "0483:df11",
+                "-a",
+                "0",
+                "-s",
+                "0x08000000:leave",
+                "-D",
+                "build/Debug/balancin.bin"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "dependsOn": "Generar binario DFU",
+            "dependsOn": [
+                "Generar binario DFU",
+                "Entrar en DFU"
+            ],
             "problemMatcher": [],
             "presentation": {
                 "reveal": "always",
@@ -59,7 +85,8 @@
             },
             "runOptions": {
                 "instanceLimit": 1
-            }
+            },
+            "dependsOrder": "sequence"
         }
     ]
 }

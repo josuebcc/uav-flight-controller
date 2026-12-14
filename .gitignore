@@ -55,8 +55,9 @@ DOCUMENTOS/
 # Ensayos que genera banco_motor.py en el directorio de ejecución
 ensayo_motor_*.csv
 
-# Libro con derechos de autor, solo local
+# Libros con derechos de autor, solo locales
 docs/referencias/Chapra-Canale_2007_Metodos-Numericos-para-Ingenieros_5ed.pdf
+docs/referencias/Quan Quan - Introduction to Multicopter Design and Control.pdf
 
 # Archivos temporales del sistema y del editor
 .DS_Store

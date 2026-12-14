@@ -11,7 +11,7 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 ## Monitor en directo
 
-El monitor muestra θ, θ̇ y las rpm de M1 y M3 a partir de `EST` y `MOT`. Permite parar
+El monitor muestra φ (roll), p y las rpm de M1 y M3 a partir de la línea `TEL`. Permite parar
 los motores y grabar la sesión en un CSV. El armado y las referencias, incluida la señal
 senoidal manual, requieren un firmware con PID. [Monitor](scripts/monitor_en_directo/monitor_balancin.py)
 

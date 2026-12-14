@@ -16,7 +16,10 @@
 #include "stm32f4xx.h"   /* __disable_irq() y __enable_irq() */
 
 /* Configuración de la IMU ---------------------------------------------------*/
-#define IMU_ALINEACION FusionRemapAlignmentNXNYPZ /* girada 180° en Z (Betaflight: CW180_DEG) */
+/* Ejes del cuerpo FRD (como Quan Quan): X hacia la flecha, Y a la derecha, Z abajo.
+ * La IMU está girada 180° en Z (Betaflight: CW180_DEG): x = -x_sensor, y = +y_sensor,
+ * z = -z_sensor. */
+#define IMU_ALINEACION FusionRemapAlignmentNXPYNZ
 
 /* IMU y Fusion --------------------------------------------------------------*/
 static icm42688_t imu;               /* sensor: funciones de bus y WHO_AM_I */
@@ -34,6 +37,7 @@ static void iniciar_actitud(void)
 {
   /* Filtro de orientación (AHRS): */
   FusionAhrsSettings settings = fusionAhrsDefaultSettings;
+  settings.convention = FusionConventionNed;         /* tierra NED, cuerpo FRD */
   settings.sampleRate = ICM42688_ODR_HZ;             /* Hz */
   settings.gyroscopeRange = ICM42688_GYRO_RANGE_DPS; /* °/s */
   settings.accelerationRejection = 10.0f;            /* grados */
@@ -105,9 +109,10 @@ void estado_actualizar(void)
   __enable_irq();
 }
 
-void estado_leer(estado_t *s)
+estado_t estado_leer(void)
 {
   __disable_irq();
-  *s = estado;
+  const estado_t copia = estado;
   __enable_irq();
+  return copia;
 }

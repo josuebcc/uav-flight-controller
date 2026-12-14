@@ -7,9 +7,10 @@
 #ifndef ESTADO_H
 #define ESTADO_H
 
-/* Ejes de la placa (NWU): X hacia la flecha, Y a la izquierda, Z hacia arriba.
- * Positivos: roll = lado derecho abajo, pitch = morro abajo, yaw = giro a la
- * izquierda (regla de la mano derecha). */
+/* Ejes como Quan Quan. Cuerpo FRD: X hacia la flecha, Y a la derecha, Z abajo.
+ * Tierra NED. Ángulos de Euler ZYX (yaw, pitch, roll).
+ * Positivos: roll = lado derecho abajo, pitch = morro arriba, yaw = giro a la
+ * derecha visto desde arriba (regla de la mano derecha). */
 typedef struct {
     /* Mundo: orientación respecto al horizonte (Fusion), en rad.
      * Sin magnetómetro, el yaw deriva poco a poco. */
@@ -32,8 +33,8 @@ int estado_init(void);
  * guarda ángulos y velocidades. */
 void estado_actualizar(void);
 
-/* Copia coherente del estado: desactiva las interrupciones, copia y las
- * vuelve a activar. */
-void estado_leer(estado_t *s);
+/* Devuelve una copia coherente del estado: desactiva las interrupciones,
+ * copia y las vuelve a activar. */
+estado_t estado_leer(void);
 
 #endif /* ESTADO_H */
