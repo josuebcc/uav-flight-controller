@@ -9,12 +9,6 @@
             "alignment": "left"
         },
         {
-            "label": "$(zap) Flashear por Bluetooth",
-            "task": "Flashear por Bluetooth",
-            "tooltip": "Compilar, grabar y verificar por Bluetooth con el USB desconectado",
-            "alignment": "left"
-        },
-        {
             "label": "$(plug) Puerto serie BALANCIN-BT",
             "task": "Puerto serie BALANCIN-BT",
             "tooltip": "Crear el puerto serie Bluetooth del balancín (BALANCIN-BT)",

@@ -22,9 +22,10 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include "blackbox_protocolo.h"
+#include "comunicacion.h"
 #include "main.h" /* dfu_pedir() */
 #include <string.h>
-/* USB queda como vía de recuperación y flasheo: sin telemetría, y la única orden es "dfu". */
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -96,7 +97,13 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
-
+static char orden_usb[48];
+static unsigned int longitud_orden_usb;
+static bool descartar_orden_usb;
+static volatile bool orden_usb_lista;
+static uint8_t respuesta_usb[BLACKBOX_TAM_RESPUESTA(BLACKBOX_BLOQUE_USB)];
+static uint16_t longitud_respuesta_usb;
+_Static_assert(sizeof(respuesta_usb) <= APP_TX_DATA_SIZE, "el bloque debe caber en CDC TX");
 /* USER CODE END PRIVATE_VARIABLES */
 
 /**
@@ -153,6 +160,9 @@ USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
 static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
+  orden_usb_lista = false;
+  longitud_orden_usb = 0;
+  descartar_orden_usb = false;
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
@@ -262,15 +272,42 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-  /* Por USB solo se atiende "dfu": entrar en el bootloader DFU sin pulsar BOOT. */
+  /* Conserva la orden DFU incluso si llega sin fin de línea. */
   const char *espacios = " \t\r\n";
   if (*Len > 0U && *Len < APP_RX_DATA_SIZE)
   {
     Buf[*Len] = '\0';
     const char *orden = (const char *)Buf + strspn((const char *)Buf, espacios);
-    if (strncmp(orden, "dfu", 3) == 0 && orden[3 + strspn(orden + 3, espacios)] == '\0')
+    if (longitud_orden_usb == 0 && !descartar_orden_usb &&
+        strncmp(orden, "dfu", 3) == 0 && orden[3 + strspn(orden + 3, espacios)] == '\0')
     {
       dfu_pedir();
+    }
+    else
+    {
+      /* El PC espera una respuesta antes de pedir el siguiente bloque. */
+      for (uint32_t i = 0; i < *Len && !orden_usb_lista; i++)
+      {
+        const uint8_t byte = Buf[i];
+        if (byte == '\r' || byte == '\n')
+        {
+          if (!descartar_orden_usb && longitud_orden_usb != 0)
+          {
+            orden_usb[longitud_orden_usb] = '\0';
+            orden_usb_lista = true;
+          }
+          longitud_orden_usb = 0;
+          descartar_orden_usb = false;
+        }
+        else if (byte == 0 || longitud_orden_usb == sizeof(orden_usb) - 1)
+        {
+          descartar_orden_usb = true;
+        }
+        else if (!descartar_orden_usb)
+        {
+          orden_usb[longitud_orden_usb++] = (char)byte;
+        }
+      }
     }
   }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
@@ -340,6 +377,44 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+/* SPI, CRC y formato de la respuesta en el bucle principal. */
+void CDC_Atender_FS(void)
+{
+  if (longitud_respuesta_usb == 0 && orden_usb_lista)
+  {
+    char orden[sizeof(orden_usb)];
+    HAL_NVIC_DisableIRQ(OTG_FS_IRQn);
+    const bool recibida = orden_usb_lista;
+    memcpy(orden, orden_usb, sizeof(orden));
+    orden_usb_lista = false;
+    HAL_NVIC_EnableIRQ(OTG_FS_IRQn);
+
+    uint32_t offset;
+    if (recibida && strcmp(orden, "bb status") == 0)
+    {
+      longitud_respuesta_usb = blackbox_formatear_estado((char *)respuesta_usb, sizeof(respuesta_usb));
+    }
+    else if (recibida && strncmp(orden, "bb ", 3) == 0 && blackbox_parsear_offset(orden + 3, &offset))
+    {
+      if (comunicacion_motores_activos())
+      {
+        const char error[] = "B ERROR motores_activos\n";
+        memcpy(respuesta_usb, error, sizeof(error) - 1);
+        longitud_respuesta_usb = sizeof(error) - 1;
+      }
+      else
+      {
+        longitud_respuesta_usb = blackbox_formatear_bloque(offset, BLACKBOX_BLOQUE_USB,
+            (char *)respuesta_usb, sizeof(respuesta_usb));
+      }
+    }
+  }
+  if (longitud_respuesta_usb != 0 &&
+      CDC_Transmit_FS(respuesta_usb, longitud_respuesta_usb) != USBD_BUSY)
+  {
+    longitud_respuesta_usb = 0;
+  }
+}
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**

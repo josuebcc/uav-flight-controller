@@ -19,6 +19,7 @@ Uso desde la terminal:
     python3 cliente_monitor.py k 0.1907 0.1418 0.0333 0.354
     python3 cliente_monitor.py esperar 5
     python3 cliente_monitor.py 1 --confirmado
+    python3 cliente_monitor.py 1 100
 """
 import re
 import socket
@@ -32,16 +33,14 @@ HOST, PUERTO = "127.0.0.1", 5005
 # Reglas del afinado ------------------------------------------------------------------
 LIMITES = {"Kp": (0.08, 0.5), "Ki": (0.0, 0.5), "Kd": (0.01, 0.08), "β": (0.0, 1.0)}
 PASO_MAX = 0.30        # cambio relativo máximo por paso
-TAU_SAT = 0.2          # N·m, |τ| a partir de aquí → apagar (la saturación real es 0,233 con u0 = 1200)
+TAU_SAT = 0.2          # N·m, |τ| a partir de aquí → apagar (saturación 0,205 a 920 DShot)
 OSC_F_MIN = 2.0        # Hz, oscilación "rápida"
 OSC_PP_MIN = 1.5       # °, pico a pico de roll (sin tendencia) para tenerla en cuenta
 OSC_CRECE = 1.3        # el pico a pico del último segundo es ≥ 1,3 veces el del anterior
 
-# Misma línea TEL que lee el monitor (mantener las dos en sintonía).
+# Líneas T y K que devuelve la orden "estado" del monitor (mantener en sintonía con él).
 N = r"([-\d.]+)"
-TEL = re.compile(rf"TEL t=(\d+) arm=([01]) ang=\({N},{N},{N}\) vel=\({N},{N},{N}\) "
-                 rf"ref={N} tau={N} u=\({N},{N}\) rpm=\({N},{N},{N},{N}\) "
-                 rf"k=\({N},{N},{N},{N}\)")
+TEL = re.compile(rf"T (\d+) ([01]) {N} {N} {N} {N} {N} {N} {N} {N} K {N} {N} {N} {N}$")
 
 
 class Abortado(Exception):
@@ -72,8 +71,8 @@ class ClienteMonitor:
         g = TEL.match(linea).groups()
         f = [float(x) for x in g]
         return dict(edad=float(edad.split("=")[1]), t_ms=int(g[0]), arm=g[1] == "1",
-                    roll=f[2], pitch=f[3], yaw=f[4], p=f[5], q=f[6], r=f[7],
-                    ref=f[8], tau=f[9], u1=f[10], u3=f[11], rpm=f[12:16], k=tuple(f[16:20]))
+                    roll=f[2], pitch=f[3], yaw=f[4], p=f[5], ref=f[6], tau=f[7],
+                    rpm=f[8:10], k=tuple(f[10:14]))
 
     def cerrar(self):
         self.sock.close()
@@ -200,7 +199,7 @@ def main(argv):
         return 1
     m = ClienteMonitor()
     try:
-        if argv[0] == "1":
+        if argv[0] == "1" and (len(argv) == 1 or argv[1] == "--confirmado"):
             m.encender(confirmado="--confirmado" in argv)
             print("ok 1")
         elif argv[0] == "k" and len(argv) >= 5:

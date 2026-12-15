@@ -1,12 +1,11 @@
-"""Experimento 01: escalón de θ_ref con el PID diseñado por asignación de polos.
+"""Experimento 01: escalón de θ_ref con el PID de partida a 920 DShot.
 
 Se simula el mismo PID sobre las dos plantas:
 - lineal   : PID → τ_ref → BalancinLineal              (modelo de diseño)
-- real     : PID → τ_ref → mixer → [u₁, u₂] → Balancin (planta no lineal con los dos motores)
-
-Diseño (cuaderno I6): se iguala el polinomio característico del lazo cerrado, despreciando
-el motor, a (s + α·ωn)(s² + 2ζ·ωn·s + ωn²).
+- no lineal: PID → τ_ref → mixer → [u₁, u₃] → Balancin
 """
+
+import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -22,26 +21,26 @@ H_FISICA = 1e-4    # paso del integrador [s]
 T_FINAL = 10.0     # duración de la simulación [s]
 
 # ---------------------------------------------------------------- Plantas
-planta_real = Balancin()
-planta_lineal = BalancinLineal()
+nominal = Balancin()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--inercia", type=float, default=nominal.inercia, help="I [kg·m²]")
+parser.add_argument("--b", type=float, default=nominal.b, help="rozamiento [N·m·s/rad]")
+parser.add_argument("--mgd", type=float, default=nominal.mgd, help="rigidez gravitatoria [N·m]")
+args = parser.parse_args()
+parametros = dict(inercia=args.inercia, b=args.b, mgd=args.mgd)
+planta_real = Balancin(**parametros)
+planta_lineal = BalancinLineal(**parametros)
 
-# ---------------------------------------------------------------- Diseño del PID
-ZETA = 0.707        # damping ratio del lazo cerrado
-ALPHA = 1.0       # tercer polo
-WN = 5.0           # frecuencia natural [rad/s]
-BETA = 0.5         # setpoint weighting de la P
+# ---------------------------------------------------------------- PID del firmware
+KP, KI, KD, BETA = 0.1907, 0.1418, 0.0333, 0.354
 DU_MAX = 120       # margen de DShot alrededor de u₀
 F_C = 15.0         # frecuencia de corte del filtro de θ̇ [Hz]
 
-Inercia, b_roz_eje, mgd = planta_real.inercia, planta_real.b, planta_real.mgd
 r, K_u = planta_real.r, planta_real.K_u
 TAU_MAX = 2 * r * K_u * DU_MAX  # saturación del par [N·m]
 
-kp = (1 + 2 * ZETA * ALPHA) * Inercia * WN**2 + mgd
-ki = ALPHA * Inercia * WN**3
-kd = (2 * ZETA + ALPHA) * Inercia * WN - b_roz_eje
-tt = np.sqrt(kd / ki)  # tiempo de tracking del anti-windup [s]
-print(f"Kp = {kp:.4f}   Ki = {ki:.4f}   Kd = {kd:.4f}   Tt = {tt:.2f} s")
+tt = np.sqrt(KD / KI)  # tiempo de tracking del anti-windup [s]
+print(f"Kp = {KP:.4f}   Ki = {KI:.4f}   Kd = {KD:.4f}   Tt = {tt:.2f} s")
 
 
 def control(x, referencias, pid, filtro):
@@ -53,20 +52,13 @@ def control(x, referencias, pid, filtro):
 
 def control_motores(x, referencias, pid, filtro):
     """Consignas DShot de los motores para el par pedido por el PID."""
-    return mixer(control(x, referencias, pid, filtro))
+    return mixer(control(x, referencias, pid, filtro), u0=planta_real.u0, r=r, K_u=K_u)
 
 
 # ---------------------------------------------------------------- Simulaciones
 numero_pasos = round(T_FINAL / H_CONTROL)
-
-#FUNCIÓN DE EXCITACIÓN
-def referencia(t):
-    """θ_ref [rad] en el instante t [s]. """
-    return np.deg2rad(15) * np.cos(2 * np.pi * 1.5 * t)
-
-numero_pasos = round(T_FINAL / H_CONTROL)
 t_control = np.arange(numero_pasos) * H_CONTROL
-referencias = np.array([referencia(tk) for tk in t_control])  # una por periodo de control
+referencias = np.where(t_control >= 1.0, np.deg2rad(5), 0.0)
 
 t, x_lineal, tau_lineal = simular_lazo_cerrado(
     rk4_step,
@@ -77,44 +69,44 @@ t, x_lineal, tau_lineal = simular_lazo_cerrado(
     H_CONTROL,
     h_fisica=H_FISICA,
     referencias=iter(referencias),
-    pid=Pid(kp, ki, kd, H_CONTROL, -TAU_MAX, TAU_MAX, beta=BETA, tt=tt),
+    pid=Pid(KP, KI, KD, H_CONTROL, -TAU_MAX, TAU_MAX, beta=BETA, tt=tt),
     filtro=FiltroPasoBajo(F_C, H_CONTROL),
 )
 _, x_real, u_real = simular_lazo_cerrado(
     rk4_step,
     planta_real.f,
     control_motores,
-    [0, 0, planta_real.T0, planta_real.T0],  # θ, θ̇, T₁, T₂ (motores en u₀)
+    [0, 0, planta_real.T0, planta_real.T0],  # θ, θ̇, T₁, T₃ (motores en u₀)
     numero_pasos,
     H_CONTROL,
     h_fisica=H_FISICA,
     referencias=iter(referencias),
-    pid=Pid(kp, ki, kd, H_CONTROL, -TAU_MAX, TAU_MAX, beta=BETA, tt=tt),
+    pid=Pid(KP, KI, KD, H_CONTROL, -TAU_MAX, TAU_MAX, beta=BETA, tt=tt),
     filtro=FiltroPasoBajo(F_C, H_CONTROL),
 )
 
 # Cada entrada corresponde al estado al principio de su periodo de control.
 t_control = t[:-1]
-tau_real = (u_real[:, 0] - u_real[:, 1]) * r * K_u  # par pedido, deshaciendo el mixer
+tau_real = (u_real[:, 1] - u_real[:, 0]) * r * K_u  # par pedido, deshaciendo el mixer
 
 # ---------------------------------------------------------------- Figuras
 fig, ax = plt.subplots(3, 1, figsize=(9, 8), sharex=True)
 
 ax[0].plot(t_control, np.rad2deg(referencias), "k--", label="θ_ref")
 ax[0].plot(t_control, np.rad2deg(x_lineal[:-1, 0]), label="lineal")
-ax[0].plot(t_control, np.rad2deg(x_real[:-1, 0]), "--", label="real")
+ax[0].plot(t_control, np.rad2deg(x_real[:-1, 0]), "--", label="no lineal")
 ax[0].set_ylabel("θ [°]")
 ax[0].legend()
 ax[0].grid(True, alpha=0.3)
 
 ax[1].plot(t_control, tau_lineal * 1e3, label="lineal")
-ax[1].plot(t_control, tau_real * 1e3, "--", label="real")
+ax[1].plot(t_control, tau_real * 1e3, "--", label="no lineal")
 ax[1].set_ylabel("τ_ref [mN·m]")
 ax[1].legend()
 ax[1].grid(True, alpha=0.3)
 
 ax[2].plot(t_control, u_real[:, 0], label="u₁ (M1)")
-ax[2].plot(t_control, u_real[:, 1], label="u₂ (M3)")
+ax[2].plot(t_control, u_real[:, 1], label="u₃ (M3)")
 ax[2].set_ylabel("consigna [DShot]")
 ax[2].set_xlabel("t [s]")
 ax[2].legend()

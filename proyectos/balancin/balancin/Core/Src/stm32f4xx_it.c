@@ -60,7 +60,7 @@ extern PCD_HandleTypeDef hpcd_USB_OTG_FS;
 extern I2C_HandleTypeDef hi2c2;
 extern UART_HandleTypeDef huart3;
 /* USER CODE BEGIN EV */
-extern DMA_HandleTypeDef hdma_usart3_rx;
+
 /* USER CODE END EV */
 
 /******************************************************************************/
@@ -272,11 +272,6 @@ void OTG_FS_IRQHandler(void)
 }
 
 /* USER CODE BEGIN 1 */
-void DMA1_Stream1_IRQHandler(void)
-{
-  HAL_DMA_IRQHandler(&hdma_usart3_rx);
-}
-
 /* DShot (lib/dshot). TIM2 marca el inicio de cada trama; grupo 0 = TIM1 (M1-M3), grupo 1 = TIM8 (M4). */
 void TIM2_IRQHandler(void)
 {

@@ -22,10 +22,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "blackbox.h"
 #include "comunicacion.h"
 #include "control.h"
 #include "estado.h"
 #include "motors.h"
+#include "usbd_cdc_if.h"
 #include <stdbool.h>
 /* USER CODE END Includes */
 
@@ -86,8 +88,8 @@ static void dfu_saltar_si_toca(void)
   /* Con el micro recién reiniciado no hay periféricos ni interrupciones en marcha: */
   __HAL_RCC_SYSCFG_CLK_ENABLE();
   __HAL_SYSCFG_REMAPMEMORY_SYSTEMFLASH();                     /* la ROM del bootloader en 0x0 */
+  void (*bootloader)(void) = (void (*)(void))(*(volatile uint32_t *)(DFU_SISTEMA + 4U)); /* antes de cambiar la pila */
   __set_MSP(*(volatile uint32_t *)DFU_SISTEMA);                /* su pila */
-  void (*bootloader)(void) = (void (*)(void))(*(volatile uint32_t *)(DFU_SISTEMA + 4U));
   bootloader();                                                /* no vuelve */
 }
 
@@ -118,9 +120,6 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
   dfu_saltar_si_toca(); /* si se pidió DFU, al bootloader */
-  SCB->VTOR = FLASH_BASE; /* también al arrancar con la orden GO del bootloader */
-  __DSB();
-  __ISB();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -149,6 +148,7 @@ int main(void)
   /* USER CODE BEGIN 2 */
   motors_init();       /* los cuatro motores empiezan parados */
   control_init();      /* control desarmado */
+  blackbox_iniciar();
   (void)estado_init(); /* lo último: desde aquí, GYRO_INT llama a estado_actualizar() y control_paso() */
   comunicacion_iniciar(&huart3);
   /* USER CODE END 2 */
@@ -160,14 +160,13 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    if (comunicacion_atender()) /* "dfu" por Bluetooth, ya comprobado el desarmado */
-    {
-      dfu_reiniciar();
-    }
+    blackbox_atender();    /* consume la cola de RAM y atiende la flash SPI */
+    CDC_Atender_FS();      /* descarga de la Blackbox por USB */
+    comunicacion_atender(); /* telemetría y órdenes por Bluetooth */
     if (dfu_pedido) /* "dfu" por USB */
     {
       dfu_pedido = false;
-      if (!control_leer().armado) /* nunca con los motores en marcha */
+      if (!control_esta_armado() && !blackbox_ocupada())
       {
         dfu_reiniciar();
       }

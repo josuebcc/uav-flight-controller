@@ -6,17 +6,17 @@
  *   1. Lee roll y su velocidad (giróscopo).
  *   2. Si pasa del ángulo de paro, desarma y para los motores.
  *   3. Armado: filtra la velocidad, el PID da el par τ_ref y el mixer lo
- *      reparte entre M1 y M3. Desarmado no toca los motores, así siguen
- *      valiendo las órdenes manuales "<motor> <u>" del USB.
+ *      reparte entre M1 y M3. Desarmado, las pruebas manuales por Bluetooth
+ *      pueden accionar un motor.
  *   4. Guarda la telemetría.
  *
- * Las órdenes del USB actúan directamente: su interrupción (prioridad 5) nunca
- * interrumpe a control_paso() (IMU, prioridad 1).
+ * Las órdenes de control se procesan en el bucle principal.
  */
 
 /* Includes ------------------------------------------------------------------*/
 #include "control.h"
 
+#include "blackbox.h"
 #include "estado.h" /* estado_leer(): roll y p */
 #include "filtro.h" /* paso bajo de la velocidad, para la D */
 #include "main.h"   /* HAL_GetTick() */
@@ -26,31 +26,25 @@
 
 /* Planta (parámetros medidos) -----------------------------------------------*/
 #define BRAZO_R 0.175f   /* distancia del eje a cada motor (m) */
-/* Punto de trabajo subido de 920 a 1200 (14/12): T0 = 3,96 N por motor y K_u = dT/du en
- * u0, de la curva T(u) del banco de motor (polinomio de grado 4; a 920 daba 4,88e-3). */
-#define K_U     5.55e-3f /* pendiente del empuje alrededor de u0 (N/DShot) */
-#define U0      1200.0f  /* consigna DShot del punto de trabajo */
+/* En u0 = 920, la curva del banco da T0 = 2,49 N por motor. */
+#define K_U     4.88e-3f /* pendiente del empuje alrededor de u0 (N/DShot) */
+#define U0      920.0f   /* consigna DShot del punto de trabajo */
 #define DU_MAX  120.0f   /* margen de DShot alrededor de u0 */
-#define TAU_MAX (2.0f * BRAZO_R * K_U * DU_MAX) /* saturación del par: 0,233 N·m */
+#define TAU_MAX (2.0f * BRAZO_R * K_U * DU_MAX) /* saturación del par: 0,205 N·m */
 
 /* PID -----------------------------------------------------------------------*/
-/* Diseño 14/12 tarde (4.º orden con motor, cuaderno I6): ζ = 1, α = 0,6, ωn = 4,5 rad/s,
- * con la planta del ensayo de identificación a u0 = 1200 (14/12, 15:05):
- * I = 9,03e-3, b = 0,0171 y mgd = 0,213 (con término constante en la regresión).
- * Con τ_m = 48 ms, filtro de 15 Hz y 10 ms de retardo: PM 29°, Ms 2,0, ωc 6,4 rad/s;
- * estable con mgd entre 0,10 y 0,30 e I ±20 %.
- * Antes: ωn = 3,5 con I = 7,4e-3, b = 0,028, mgd = 0,033 (0,1907 / 0,1418 / 0,0333 / 0,354):
- * con mgd = 0,213 es inestable (Kp < mgd). */
-#define KP   0.4494f
-#define KI   0.2613f
-#define KD   0.0683f
-#define BETA 0.215f /* setpoint weighting de la P: β = Ki/(α·ωn·Kp) */
-/* Rango admitido al cambiarlas por USB (orden "k"): */
+/* Ganancias históricas a 920 DShot para obtener el primer ensayo del montaje nuevo. */
+#define KP   0.1907f
+#define KI   0.1418f
+#define KD   0.0333f
+#define BETA 0.354f /* peso de la referencia en la P */
+/* Rango admitido al cambiarlas por Bluetooth (orden "k"): */
 #define KP_MAX 1.0f
 #define KI_MAX 2.0f
 #define KD_MAX 0.2f
 #define F_C  15.0f  /* corte del filtro de la velocidad (Hz), como en la simulación */
 #define H    1e-3f  /* periodo del lazo (s): la IMU va a 1 kHz */
+#define MUESTRAS_VELOCIDAD_TEL 10U /* 10 ms a 1 kHz antes de transmitir a 100 Hz */
 
 /* Límites -------------------------------------------------------------------*/
 #define GRADOS_A_RAD 0.0174532925f
@@ -60,6 +54,8 @@
 /* Estado --------------------------------------------------------------------*/
 static pid_ctrl_t pid;
 static filtro_pb1_t filtro_rolldot; /* velocidad filtrada para la D */
+static float velocidades_tel[MUESTRAS_VELOCIDAD_TEL];
+static unsigned int indice_velocidad_tel;
 static volatile bool armado;        /* true: el lazo manda los motores */
 static volatile float roll_ref;     /* referencia pedida (rad) */
 static control_tel_t tel;           /* último paso, para la telemetría */
@@ -92,6 +88,11 @@ void control_init(void)
   hay_ganancias_nuevas = false;
   pid_init(&pid, KP, KI, KD, BETA, tiempo_tracking(ganancias), H, -TAU_MAX, TAU_MAX);
   filtro_init(&filtro_rolldot, F_C, H);
+  for (unsigned int i = 0; i < MUESTRAS_VELOCIDAD_TEL; i++)
+  {
+    velocidades_tel[i] = 0.0f;
+  }
+  indice_velocidad_tel = 0;
   armado = false;
   roll_ref = 0.0f;
 }
@@ -132,11 +133,20 @@ void control_paso(void)
     motors_set_all(u[0], 0.0f, u[1], 0.0f);
   }
 
-  /* 4. Telemetría: */
+  blackbox_muestrear(armado, roll, rolldot, ref, tau);
+
+  /* 4. Telemetría: atenúa la vibración cercana a 100 Hz antes del submuestreo. */
+  velocidades_tel[indice_velocidad_tel] = rolldot;
+  indice_velocidad_tel = (indice_velocidad_tel + 1U) % MUESTRAS_VELOCIDAD_TEL;
+  float suma_velocidades = 0.0f;
+  for (unsigned int i = 0; i < MUESTRAS_VELOCIDAD_TEL; i++)
+  {
+    suma_velocidades += velocidades_tel[i];
+  }
   tel = (control_tel_t){
     .t_ms = HAL_GetTick(),
     .roll = roll,
-    .rolldot = rolldot,
+    .rolldot = suma_velocidades / MUESTRAS_VELOCIDAD_TEL,
     .roll_ref = ref,
     .tau_ref = tau,
     .u1 = u[0],
@@ -160,6 +170,11 @@ void control_onoff(int onoff)
     filtro_reiniciar(&filtro_rolldot, estado_leer().p);  /* filtro sin salto */
     armado = true;                                       /* lo último: ya está todo listo */
   }
+}
+
+bool control_esta_armado(void)
+{
+  return armado;
 }
 
 void control_set_referencia(float ref)

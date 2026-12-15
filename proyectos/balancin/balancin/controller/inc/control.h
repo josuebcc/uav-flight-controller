@@ -22,7 +22,7 @@ typedef struct {
 typedef struct {
     uint32_t t_ms;  /* instante del paso, HAL_GetTick() (ms) */
     float roll;     /* ángulo medido (rad) */
-    float rolldot;  /* velocidad de giro medida, del giróscopo (rad/s) */
+    float rolldot;  /* velocidad de giro del giróscopo, media de 10 ms (rad/s) */
     float roll_ref; /* referencia (rad) */
     float tau_ref;  /* par pedido a los motores, ya saturado (N·m) */
     float u1;       /* consigna DShot de M1 */
@@ -39,6 +39,9 @@ void control_paso(void);
 
 /* Enciende (≠ 0, orden "a") o apaga (0, orden "0") el control. */
 void control_onoff(int onoff);
+
+/* Estado actual del lazo, sin esperar al siguiente paso de telemetría. */
+bool control_esta_armado(void);
 
 /* Fija la referencia roll_ref en rad (orden "r"), saturada a ±20°. */
 void control_set_referencia(float roll_ref);

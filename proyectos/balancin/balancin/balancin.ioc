@@ -1,4 +1,6 @@
 #MicroXplorer Configuration settings - do not modify
+# Pines reservados por el firmware. Los controladores DShot y Blackbox los inicializan por codigo.
+# Mantener los pines bloqueados y en Reset_State en CubeMX.
 ADC1.Channel-0\#ChannelRegularConversion=ADC_CHANNEL_11
 ADC1.DiscontinuousConvMode=DISABLE
 ADC1.IPParameters=Rank-0\#ChannelRegularConversion,master,Channel-0\#ChannelRegularConversion,SamplingTime-0\#ChannelRegularConversion,NbrOfConversionFlag,ScanConvMode,DiscontinuousConvMode,NbrOfConversion
@@ -39,7 +41,14 @@ Mcu.Pin13=PB4
 Mcu.Pin14=PB5
 Mcu.Pin15=VP_SYS_VS_Systick
 Mcu.Pin16=VP_USB_DEVICE_VS_USB_DEVICE_CDC_FS
+Mcu.Pin17=PA9
+Mcu.Pin18=PA10
+Mcu.Pin19=PC8
 Mcu.Pin2=PC1
+Mcu.Pin20=PB12
+Mcu.Pin21=PB13
+Mcu.Pin22=PB14
+Mcu.Pin23=PB15
 Mcu.Pin3=PC3
 Mcu.Pin4=PB10
 Mcu.Pin5=PB11
@@ -47,7 +56,7 @@ Mcu.Pin6=PA8
 Mcu.Pin7=PA11
 Mcu.Pin8=PA12
 Mcu.Pin9=PA15
-Mcu.PinsNb=17
+Mcu.PinsNb=24
 Mcu.ThirdPartyNb=0
 Mcu.UserConstants=
 Mcu.UserName=STM32F405RGTx
@@ -67,8 +76,10 @@ NVIC.PendSV_IRQn=true\:0\:0\:false\:false\:true\:false\:false\:false
 NVIC.PriorityGroup=NVIC_PRIORITYGROUP_4
 NVIC.SVCall_IRQn=true\:0\:0\:false\:false\:true\:false\:false\:false
 NVIC.SysTick_IRQn=true\:0\:0\:true\:false\:true\:false\:true\:false
-NVIC.USART3_IRQn=true\:6\:0\:true\:false\:true\:true\:true\:true
+NVIC.USART3_IRQn=true\:0\:0\:true\:false\:true\:true\:true\:true
 NVIC.UsageFault_IRQn=true\:0\:0\:false\:false\:true\:false\:false\:false
+# RESERVADO PA10: DShot M3, TIM1_CH3, lib/dshot/dshot_board.h
+PA10.Locked=true
 PA11.Mode=Device_Only
 PA11.Signal=USB_OTG_FS_DM
 PA12.Mode=Device_Only
@@ -78,7 +89,10 @@ PA15.GPIO_Label=GYRO_CS
 PA15.Locked=true
 PA15.PinState=GPIO_PIN_SET
 PA15.Signal=GPIO_Output
+# RESERVADO PA8: DShot M1, TIM1_CH1, lib/dshot/dshot_board.h
 PA8.Locked=true
+# RESERVADO PA9: DShot M2, TIM1_CH2, lib/dshot/dshot_board.h
+PA9.Locked=true
 PB10.GPIOParameters=GPIO_Pu
 PB10.GPIO_Pu=GPIO_PULLUP
 PB10.Mode=I2C
@@ -87,6 +101,14 @@ PB11.GPIOParameters=GPIO_Pu
 PB11.GPIO_Pu=GPIO_PULLUP
 PB11.Mode=I2C
 PB11.Signal=I2C2_SDA
+# RESERVADO PB12: Blackbox CS por GPIO, lib/blackbox/src/blackbox_flash.c
+PB12.Locked=true
+# RESERVADO PB13: Blackbox SPI2_SCK, lib/blackbox/src/blackbox_flash.c
+PB13.Locked=true
+# RESERVADO PB14: Blackbox SPI2_MISO, lib/blackbox/src/blackbox_flash.c
+PB14.Locked=true
+# RESERVADO PB15: Blackbox SPI2_MOSI, lib/blackbox/src/blackbox_flash.c
+PB15.Locked=true
 PB3.Locked=true
 PB3.Mode=Full_Duplex_Master
 PB3.Signal=SPI3_SCK
@@ -106,6 +128,8 @@ PC3.GPIO_Label=GYRO_INT
 PC3.GPIO_PuPd=GPIO_PULLDOWN
 PC3.Locked=true
 PC3.Signal=GPXTI3
+# RESERVADO PC8: DShot M4, TIM8_CH3, lib/dshot/dshot_board.h
+PC8.Locked=true
 PCC.Bar.Display=Horizontal Bar
 PCC.Checker=false
 PCC.Display=Plot\: All Steps

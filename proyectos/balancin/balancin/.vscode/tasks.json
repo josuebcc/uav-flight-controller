@@ -53,7 +53,7 @@
         {
             "label": "Entrar en DFU",
             "type": "shell",
-            "command": "if dfu-util -l 2>/dev/null | grep -q 0483:df11; then echo 'Ya está en DFU'; exit 0; fi; puerto=$(ls /dev/serial/by-id/*STMicro* /dev/ttyACM* 2>/dev/null | head -n 1); if [ -n \"$puerto\" ]; then echo \"Pidiendo DFU por $puerto\"; printf 'dfu\\n' > \"$puerto\" || echo 'No se pudo escribir en el puerto (¿monitor abierto?)'; fi; for i in $(seq 1 50); do dfu-util -l 2>/dev/null | grep -q 0483:df11 && echo 'Placa en DFU' && exit 0; sleep 0.1; done; echo 'La placa no ha entrado en DFU: cierra el monitor, apaga el control (OFF) o pulsa BOOT al conectarla'; exit 1",
+            "command": "if dfu-util -l 2>/dev/null | grep -q 0483:df11; then echo 'Ya está en DFU'; exit 0; fi; if hcitool con 2>/dev/null | grep -qi 98:D3:61:F7:6B:8E; then echo 'El HC-05 está conectado: cierra el monitor o Serial Monitor (el bootloader se engancharía a su UART en vez de al USB)'; exit 1; fi; puerto=$(ls /dev/serial/by-id/*STM32_Virtual_ComPort* 2>/dev/null | head -n 1); if [ -n \"$puerto\" ]; then echo \"Pidiendo DFU por $puerto\"; printf 'dfu\\n' > \"$puerto\" || echo 'No se pudo escribir en el puerto (¿monitor abierto?)'; fi; for i in $(seq 1 50); do dfu-util -l 2>/dev/null | grep -q 0483:df11 && echo 'Placa en DFU' && exit 0; sleep 0.1; done; echo 'La placa no ha entrado en DFU: cierra el monitor, apaga el control (OFF) o pulsa BOOT al conectarla'; exit 1",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -91,31 +91,6 @@
                 "instanceLimit": 1
             },
             "dependsOrder": "sequence"
-        },
-        {
-            "label": "Flashear por Bluetooth",
-            "type": "process",
-            "command": "${workspaceFolder}/../scripts/flashear_bluetooth.sh",
-            "args": [
-                "build/Debug/balancin.bin"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "dependsOn": [
-                "Generar binario DFU",
-                "Puerto serie BALANCIN-BT"
-            ],
-            "dependsOrder": "sequence",
-            "problemMatcher": [],
-            "presentation": {
-                "reveal": "always",
-                "panel": "dedicated",
-                "clear": true
-            },
-            "runOptions": {
-                "instanceLimit": 1
-            }
         },
         {
             "label": "Puerto serie BALANCIN-BT",

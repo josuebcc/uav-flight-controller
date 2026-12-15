@@ -1,8 +1,9 @@
 """Monitor del balancín: gráficas y órdenes por USB o Bluetooth.
 
-Lee la línea TEL que manda el firmware de balancin/balancin por el puerto serie,
-a 200 Hz por USB y 25 Hz por Bluetooth (armado o no): instante, armado, roll/pitch/yaw, p/q/r,
-referencia, par, consignas de M1 y M3 y rpm de los cuatro motores.
+Lee la telemetría que manda el firmware de balancin/balancin por Bluetooth (armado o no):
+  "T <t ms> <arm> <roll> <pitch> <yaw> <p> <ref> <tau> <rpm M1> <rpm M3>"  a 100 Hz
+  "K <Kp> <Ki> <Kd> <β>"  ganancias en uso, al cambiar y cada segundo.
+El pitch se puede ver en su propia gráfica (casilla «Ver pitch») para nivelar el montaje.
 Ángulos reales del firmware (cuerpo FRD, como Quan Quan): φ = roll y p, sin cambiar
 el signo. φ > 0 = lado derecho abajo.
 Órdenes: "1" arma el control, "0" lo apaga y para los motores y "r <grados>"
@@ -16,6 +17,7 @@ Puente TCP en 127.0.0.1:5005 para controlar el monitor desde un script
 (scripts/afinado/cliente_monitor.py). Una orden por línea; cada una recibe una
 línea de respuesta que empieza por "ok" o "error":
   "1", "0", "r <°>", "k <Kp> <Ki> <Kd> <β>"  se mandan a la placa igual que los botones
+  "<motor> <u>"       prueba por Bluetooth un motor del 1 al 4 con el PID apagado
   "grabar <nombre>"   empieza un CSV ..._balancin_<nombre>.csv y devuelve su ruta
   "parar_grabacion"   lo cierra y devuelve su ruta
   "estado"            devuelve la última línea TEL y su antigüedad
@@ -38,37 +40,35 @@ import pyqtgraph as pg
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bluetooth_balancin import ConexionBluetooth, dispositivos_balancin, puertos_rfcomm
+from blackbox_descarga import DescargaBlackbox, volcar_por_usb
 
 CARPETA_DATOS = Path(__file__).resolve().parent / "datos"
 VENTANA_S = 20.0                  # segundos visibles en las gráficas
-MAX_PUNTOS = int(200 * VENTANA_S)  # TEL llega a 200 Hz
-TAU_MAX = 233.0                   # mN·m, saturación del par en el firmware con PID
+MAX_PUNTOS = int(100 * VENTANA_S)  # la línea T llega a 100 Hz
+TAU_MAX = 1000 * 2 * 0.175 * 4.88e-3 * 120  # mN·m, saturación a 920 DShot
 TOPE = 30.0                       # grados, topes mecánicos
 REF_MAX = 20.0                    # grados, límite de referencia del firmware con PID
 SENO_PERIODO_MS = 20              # la senoidal se manda a 50 Hz
 # Ganancias del diseño cargado en el firmware (control.c): Kp, Ki, Kd, β
-GANANCIAS_DISENO = (0.4494, 0.2613, 0.0683, 0.215)
-# Ensayo de identificación: senoidal de amplitud fija que recorre varias frecuencias,
-# más ciclos a baja frecuencia (cuaderno: identificación de I, b y mgd).
-# Amplitud distinta en cada tramo: el lazo amplifica cerca de 0,5 Hz (se deja baja) y atenúa
-# a 1-1,5 Hz (se sube), para que el par de excitación supere al rozamiento.
+GANANCIAS_DISENO = (0.1907, 0.1418, 0.0333, 0.354)
+# Primer ensayo del montaje con CM bajo el eje: senoidal de amplitud moderada,
+# con varios ciclos a cada frecuencia.
 ENSAYO_TRAMOS = [  # (frecuencia Hz, duración s, amplitud °)
-    (0.3, 25.0, 8.0),
-    (0.5, 20.0, 6.0),
-    (1.0, 15.0, 15.0),
-    (1.5, 15.0, 20.0),
+    (0.3, 25.0, 5.0),
+    (0.5, 20.0, 5.0),
+    (1.0, 15.0, 8.0),
+    (1.5, 15.0, 10.0),
 ]
 ENSAYO_RAMPA_S = 1.0  # al cambiar de tramo, la amplitud pasa a la nueva en este tiempo (sin saltos)
 PUENTE_HOST = "127.0.0.1"  # solo local: nadie de fuera del PC puede mandar órdenes
 PUENTE_PUERTO = 5005
 
 N = r"([-\d.]+)"  # un número
-TEL = re.compile(rf"TEL t=(\d+) arm=([01]) ang=\({N},{N},{N}\) vel=\({N},{N},{N}\) "
-                 rf"ref={N} tau={N} u=\({N},{N}\) rpm=\({N},{N},{N},{N}\) "
-                 rf"k=\({N},{N},{N},{N}\)")
-# Columnas del CSV: t del PC y, en orden, los campos de TEL.
-COLUMNAS = ["t_pc_s", "t_placa_ms", "arm", "roll_deg", "pitch_deg", "yaw_deg", "p_dps", "q_dps", "r_dps",
-            "ref_deg", "tau_Nm", "u_m1", "u_m3", "rpm_m1", "rpm_m2", "rpm_m3", "rpm_m4",
+TEL = re.compile(rf"T (\d+) ([01]) {N} {N} {N} {N} {N} {N} {N} {N}$")
+GANANCIAS = re.compile(rf"K {N} {N} {N} {N}$")
+# Columnas del CSV: t del PC, los campos de la línea T y las ganancias de la última línea K.
+COLUMNAS = ["t_pc_s", "t_placa_ms", "arm", "roll_deg", "pitch_deg", "yaw_deg", "p_dps",
+            "ref_deg", "tau_Nm", "rpm_m1", "rpm_m3",
             "kp", "ki", "kd", "beta",  # ganancias del PID en uso
             "f_seno_hz"]  # frecuencia de la senoidal en marcha (vacío si no hay)
 
@@ -91,11 +91,35 @@ class AbrirBluetooth(QtCore.QThread):
                 self.enlace = None
 
 
+class DescargarBlackboxUSB(QtCore.QThread):
+    progreso = QtCore.pyqtSignal(int)
+
+    def __init__(self, puerto, ruta, esperado, parent):
+        super().__init__(parent)
+        self.puerto = puerto
+        self.ruta = ruta
+        self.esperado = esperado
+        self.error = None
+        self.perdidas = 0
+
+    def run(self):
+        try:
+            with serial.Serial(self.puerto, baudrate=115200, timeout=0.1,
+                               write_timeout=1.0, exclusive=True) as enlace:
+                enlace.reset_input_buffer()
+                descarga, self.perdidas = volcar_por_usb(
+                    enlace, self.progreso.emit, self.isInterruptionRequested, self.esperado,
+                )
+            if not self.isInterruptionRequested():
+                descarga.guardar_csv(self.ruta)
+        except (OSError, ValueError) as error:
+            self.error = error
+
+
 class Monitor(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Balancín")
-        self.resize(1350, 880)
         self.ser = None  # sin conectar hasta que se elija el puerto
         self.es_bluetooth = False
         self.abriendo_bt = None
@@ -104,26 +128,40 @@ class Monitor(QtWidgets.QMainWindow):
         self.t0 = time.monotonic()
         self.ultimo_tel = -1.0  # instante de la última línea TEL (s)
         self.armado = False
-        self.ganancias_placa = None  # (Kp, Ki, Kd, β) que dice la línea TEL
-        self.ultima_linea_tel = ""   # texto de la última línea TEL (orden "estado" del puente)
+        self.ganancias_placa = None  # (Kp, Ki, Kd, β) que dice la línea K
+        self.ultima_linea_tel = ""   # texto de la última línea T (orden "estado" del puente)
+        self.ultima_linea_k = ""     # texto de la última línea K
         self.ruta_csv = None         # CSV abierto o último cerrado
         self.ensayo_inicio = None  # instante de inicio del ensayo de identificación (None: no hay)
+        self.ensayo_blackbox = False
+        self.ensayo_pendiente = None
+        self.bb_estado = None
+        self.bb_muestras = self.bb_perdidas = self.bb_crc = 0
+        self.bb_descarga = None
+        self.bb_trabajo_usb = None
+        self.cerrar_tras_usb = False
+        self.bb_auto = False
+        self.bb_reintentos = 0
+        self.bb_plazo = 0.0
+        self.bb_ultimo_estado = 0.0
         self.sufijo_csv = ""       # se añade al nombre del CSV ("_ident" en el ensayo)
         self.archivo = None
         self.escritor = None
         # Cada variable: (tiempos, valores)
         self.series = {k: (deque(maxlen=MAX_PUNTOS), deque(maxlen=MAX_PUNTOS))
-                       for k in ("th", "ref", "thd", "tau", "m1", "m3")}
-        self.ultimo = dict(th=0.0, ref=0.0, thd=0.0, tau=0.0, m1=0.0, m3=0.0)
+                       for k in ("th", "ref", "pitch", "thd", "tau", "m1", "m3")}
+        self.ultimo = dict(th=0.0, ref=0.0, pitch=0.0, thd=0.0, tau=0.0, m1=0.0, m3=0.0)
 
         # Gráficas -----------------------------------------------------------
         pg.setConfigOptions(antialias=False, background="w", foreground="k")
-        lienzo = pg.GraphicsLayoutWidget()
+        lienzo = self.lienzo = pg.GraphicsLayoutWidget()
         g_th = lienzo.addPlot(row=0, col=0, labels={"left": "φ (°)"})
         g_thd = lienzo.addPlot(row=1, col=0, labels={"left": "p (°/s)"})
         g_tau = lienzo.addPlot(row=2, col=0, labels={"left": "τref (mN·m)"})
         g_rpm = lienzo.addPlot(row=3, col=0, labels={"left": "rpm", "bottom": "t (s)"})
-        self.graficas = [g_th, g_thd, g_tau, g_rpm]
+        # Pitch: solo para nivelar el montaje; la casilla «Ver pitch» la añade abajo o la quita.
+        self.g_pitch = pg.PlotItem(labels={"left": "pitch (°)"})
+        self.graficas = [g_th, g_thd, g_tau, g_rpm, self.g_pitch]
         for g in self.graficas:
             g.showGrid(x=True, y=True, alpha=0.3)
             g.addLegend(offset=(5, 5))
@@ -140,28 +178,37 @@ class Monitor(QtWidgets.QMainWindow):
             "tau": g_tau.plot(name="τref", pen=pg.mkPen("#9467bd")),
             "m1": g_rpm.plot(name="M1", pen=pg.mkPen("#1f77b4")),
             "m3": g_rpm.plot(name="M3", pen=pg.mkPen("#d62728")),
+            "pitch": self.g_pitch.plot(name="pitch", pen=pg.mkPen("#8c564b", width=2)),
         }
+        self.g_pitch.addLine(y=0, pen=pg.mkPen("#999", style=QtCore.Qt.DashLine))
 
         # Panel lateral -------------------------------------------------------
+        cabecera = QtWidgets.QVBoxLayout()
         panel = QtWidgets.QVBoxLayout()
         fila = QtWidgets.QHBoxLayout()
         self.puertos = QtWidgets.QComboBox()
         self.puertos.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.puertos.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         fila.addWidget(self.puertos, stretch=1)
         fila.addWidget(self.boton("↻", self.listar_puertos))
-        panel.addLayout(fila)
+        cabecera.addLayout(fila)
         self.conectar = self.boton("Conectar", self.alternar_conexion)
         self.conectar.setCheckable(True)
-        panel.addWidget(self.conectar)
-        panel.addSpacing(10)
+        cabecera.addWidget(self.conectar)
         self.estado = QtWidgets.QLabel()
         self.estado.setAlignment(QtCore.Qt.AlignCenter)
         self.estado.setFont(QtGui.QFont("Sans", 18, QtGui.QFont.Bold))
-        panel.addWidget(self.estado)
+        cabecera.addWidget(self.estado)
+
+        # El interruptor del PID queda visible aunque se desplace el panel.
+        self.onoff = self.boton("OFF", self.alternar_onoff)
+        self.onoff.setMinimumHeight(52)
+        self.pintar_onoff()
+        cabecera.addWidget(self.onoff)
 
         self.numeros = {}
         rejilla = QtWidgets.QGridLayout()
-        for i, (k, texto) in enumerate([("th", "φ (°)"), ("ref", "φref (°)"), ("thd", "p (°/s)"),
+        for i, (k, texto) in enumerate([("th", "φ (°)"), ("ref", "φref (°)"), ("pitch", "pitch (°)"), ("thd", "p (°/s)"),
                                         ("tau", "τref (mN·m)"), ("m1", "rpm M1"), ("m3", "rpm M3")]):
             rejilla.addWidget(QtWidgets.QLabel(texto), i, 0)
             self.numeros[k] = QtWidgets.QLabel("-")
@@ -169,17 +216,14 @@ class Monitor(QtWidgets.QMainWindow):
             self.numeros[k].setAlignment(QtCore.Qt.AlignRight)
             rejilla.addWidget(self.numeros[k], i, 1)
         panel.addLayout(rejilla)
-        panel.addSpacing(15)
-
-        # ON/OFF: cada pulsación cambia el estado (manda "1" o "0" según lo que diga TEL).
-        self.onoff = self.boton("OFF", self.alternar_onoff)
-        self.onoff.setMinimumHeight(70)
-        self.pintar_onoff()
-        panel.addWidget(self.onoff)
+        self.ver_pitch = QtWidgets.QCheckBox("Ver pitch (nivelar el montaje)")
+        self.ver_pitch.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.ver_pitch.toggled.connect(self.alternar_pitch)
+        panel.addWidget(self.ver_pitch)
         panel.addSpacing(15)
 
         # Ajuste manual del PID (orden "k <Kp> <Ki> <Kd> <β>"):
-        panel.addWidget(QtWidgets.QLabel("PID (se aplica solo al cambiar un valor):"))
+        panel.addWidget(QtWidgets.QLabel("Ganancias del PID"))
         rejilla = QtWidgets.QGridLayout()
         self.k_cajas = [
             self.caja(0.0, 1.0, GANANCIAS_DISENO[0], 0.01, 4),   # Kp
@@ -205,7 +249,7 @@ class Monitor(QtWidgets.QMainWindow):
         panel.addWidget(self.k_placa)
         panel.addSpacing(15)
 
-        panel.addWidget(QtWidgets.QLabel("Referencia (°), con el control armado:"))
+        panel.addWidget(QtWidgets.QLabel("Referencia de roll (°)"))
         fila = QtWidgets.QHBoxLayout()
         for grados in (-10, 0, 10):
             fila.addWidget(self.boton(f"{grados:+d}°" if grados else "0°", lambda _=0, g=grados: self.referencia(g)))
@@ -217,7 +261,7 @@ class Monitor(QtWidgets.QMainWindow):
         panel.addLayout(fila)
         panel.addSpacing(15)
 
-        panel.addWidget(QtWidgets.QLabel("Senoidal: φref = centro + A·sin(2π·f·t)"))
+        panel.addWidget(QtWidgets.QLabel("Referencia senoidal"))
         rejilla = QtWidgets.QGridLayout()
         self.seno_a = self.caja(0.0, REF_MAX, 5.0, 1.0, 1)
         self.seno_f = self.caja(0.02, 5.0, 0.5, 0.1, 2)
@@ -254,6 +298,26 @@ class Monitor(QtWidgets.QMainWindow):
         self.fichero.setWordWrap(True)
         panel.addWidget(self.fichero)
         panel.addSpacing(15)
+
+        self.bb_etiqueta = QtWidgets.QLabel("Blackbox · 1 kHz")
+        self.bb_etiqueta.setWordWrap(True)
+        panel.addWidget(self.bb_etiqueta)
+        fila_blackbox = QtWidgets.QHBoxLayout()
+        self.bb_preparar = self.boton("Preparar", self.preparar_blackbox)
+        self.bb_grabar = self.boton("Grabar", self.grabar_blackbox)
+        for boton in (self.bb_preparar, self.bb_grabar):
+            boton.setEnabled(False)
+            fila_blackbox.addWidget(boton)
+        panel.addLayout(fila_blackbox)
+        fila_descarga = QtWidgets.QHBoxLayout()
+        self.bb_bajar = self.boton("Descargar BT", self.descargar_blackbox)
+        self.bb_bajar.setEnabled(False)
+        self.bb_bajar_usb = self.boton("Descargar USB", self.descargar_blackbox_usb)
+        fila_descarga.addWidget(self.bb_bajar)
+        fila_descarga.addWidget(self.bb_bajar_usb)
+        panel.addLayout(fila_descarga)
+        panel.addSpacing(15)
+
         self.puente_etiqueta = QtWidgets.QLabel("")
         self.puente_etiqueta.setWordWrap(True)
         panel.addWidget(self.puente_etiqueta)
@@ -262,11 +326,23 @@ class Monitor(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         cuerpo = QtWidgets.QHBoxLayout(central)
         cuerpo.addWidget(lienzo, stretch=1)
+        contenido = QtWidgets.QWidget()
+        contenido.setLayout(panel)
+        desplazamiento = QtWidgets.QScrollArea()
+        desplazamiento.setWidgetResizable(True)
+        desplazamiento.setFrameShape(QtWidgets.QFrame.NoFrame)
+        desplazamiento.setWidget(contenido)
+        cabecera.addWidget(desplazamiento, stretch=1)
         lateral = QtWidgets.QWidget()
-        lateral.setLayout(panel)
-        lateral.setFixedWidth(280)
+        lateral.setLayout(cabecera)
+        lateral.setFixedWidth(320)
         cuerpo.addWidget(lateral)
         self.setCentralWidget(central)
+
+        pantalla = QtWidgets.QApplication.screenAt(QtGui.QCursor.pos()) or self.screen()
+        disponible = pantalla.availableGeometry()
+        self.resize(min(1350, disponible.width() - 24), min(880, disponible.height() - 64))
+        self.move(disponible.center() - self.rect().center())
 
         for tecla in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Escape):
             atajo = QtWidgets.QShortcut(QtGui.QKeySequence(tecla), self)
@@ -280,6 +356,7 @@ class Monitor(QtWidgets.QMainWindow):
         self.temporizador(SENO_PERIODO_MS, self.paso_seno)
         self.temporizador(100, self.paso_ensayo)
         self.temporizador(100, self.latido_bluetooth)
+        self.temporizador(200, self.paso_blackbox)
 
     # Utilidades ---------------------------------------------------------------
     def boton(self, texto, accion, color=None):
@@ -379,6 +456,9 @@ class Monitor(QtWidgets.QMainWindow):
         self.setWindowTitle(f"Balancín ({puerto})")
         self.conectar.setText("Desconectar")
         self.puertos.setEnabled(False)
+        if self.es_bluetooth:
+            self.bb_etiqueta.setText("Blackbox · consultando la placa")
+            self.enviar("bb status")
 
     def latido_bluetooth(self):
         if self.es_bluetooth and self.ultimo_tel >= 0:
@@ -393,6 +473,14 @@ class Monitor(QtWidgets.QMainWindow):
                 pass
         self.ser = None
         self.es_bluetooth = False
+        self.bb_descarga = None
+        self.bb_estado = None
+        self.bb_auto = False
+        self.ensayo_blackbox = False
+        self.ensayo_pendiente = None
+        self.pintar_ensayo()
+        if self.bb_trabajo_usb is None:
+            self.bb_etiqueta.setText("Blackbox · 1 kHz")
         self.conectar.setChecked(False)
         self.conectar.setText("Conectar")
         self.puertos.setEnabled(True)
@@ -438,6 +526,9 @@ class Monitor(QtWidgets.QMainWindow):
         self.onoff.setStyleSheet(f"background:{color}; color:white; font-weight:bold; font-size:14px; padding:8px;")
 
     def parar(self):
+        if self.ensayo_pendiente is not None:
+            self.ensayo_pendiente = None
+            self.pintar_ensayo()
         self.seno.setChecked(False)  # también para la senoidal
         self.pintar_seno()
         self.enviar("0")
@@ -479,9 +570,26 @@ class Monitor(QtWidgets.QMainWindow):
         if self.ensayo_inicio is not None:
             self.terminar_ensayo("Ensayo cancelado")
             return
+        if self.ensayo_pendiente is not None:
+            self.ensayo_pendiente = None
+            self.enviar("bb stop")
+            self.pintar_ensayo()
+            return
         if not self.armado:
             self.statusBar().showMessage("Enciende el control (ON) antes del ensayo", 5000)
             return
+        if self.es_bluetooth and self.bb_estado == "lista":
+            self.ensayo_pendiente = time.monotonic() + 2.5
+            self.enviar("bb start")
+            self.pintar_ensayo()
+            return
+        if self.es_bluetooth and self.bb_estado in ("comprobando", "borrando", "marcando"):
+            self.statusBar().showMessage("Espera a que la Blackbox esté lista para grabar", 5000)
+            return
+        self.iniciar_ensayo(blackbox=False)
+
+    def iniciar_ensayo(self, blackbox):
+        self.ensayo_blackbox = blackbox
         # Senoidal centrada en 0 con la amplitud y la primera frecuencia del ensayo:
         self.seno_a.setValue(ENSAYO_TRAMOS[0][2])
         self.seno_c.setValue(0.0)
@@ -530,11 +638,19 @@ class Monitor(QtWidgets.QMainWindow):
         if self.grabar.isChecked():
             self.grabar.setChecked(False)
             self.alternar_grabacion()
+        if self.ensayo_blackbox:
+            self.ensayo_blackbox = False
+            self.bb_auto = True
+            self.bb_plazo = time.monotonic() + 8.0
+            self.enviar("bb stop")
+            self.parar()
         self.statusBar().showMessage(mensaje, 10000)
         self.pintar_ensayo()
 
     def pintar_ensayo(self, t=None, f=None):
-        if self.ensayo_inicio is None:
+        if self.ensayo_pendiente is not None:
+            texto, color = "■  CANCELAR INICIO", "#c62828"
+        elif self.ensayo_inicio is None:
             texto, color = "▶  ENSAYO DE IDENTIFICACIÓN", "#00695c"
         else:
             duracion = sum(d for _, d, _ in ENSAYO_TRAMOS)
@@ -566,6 +682,199 @@ class Monitor(QtWidgets.QMainWindow):
         self.grabar.setText(texto)
         self.grabar.setStyleSheet(f"background:{color}; color:white; font-weight:bold; font-size:14px; padding:8px;")
 
+    # Blackbox ----------------------------------------------------------------
+    def preparar_blackbox(self):
+        if self.bb_estado == "guardada" and self.bb_muestras:
+            respuesta = QtWidgets.QMessageBox.question(
+                self, "Preparar Blackbox",
+                "La nueva captura sustituirá la grabación guardada en la placa. ¿Preparar?",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No,
+            )
+            if respuesta != QtWidgets.QMessageBox.Yes:
+                return
+        self.enviar("bb prepare")
+
+    def grabar_blackbox(self):
+        self.enviar("bb stop" if self.bb_estado == "grabando" else "bb start")
+
+    def descargar_blackbox(self):
+        if (self.bb_descarga is not None or self.bb_trabajo_usb is not None or
+                self.bb_estado != "guardada" or self.armado):
+            return
+        try:
+            self.bb_descarga = DescargaBlackbox(self.bb_muestras, self.bb_crc)
+        except ValueError as error:
+            self.bb_etiqueta.setText(f"Blackbox · {error}")
+            return
+        self.bb_reintentos = 0
+        self.bb_etiqueta.setText("Blackbox · descargando 0 %")
+        self.pedir_bloque_blackbox()
+
+    def puerto_para_blackbox_usb(self):
+        puertos = [p.device for p in serial.tools.list_ports.comports()
+                   if (p.vid, p.pid) == (0x0483, 0x5740)]
+        actual = self.puertos.currentData()
+        if actual in puertos:
+            return actual
+        return puertos[0] if len(puertos) == 1 else None
+
+    def descargar_blackbox_usb(self):
+        if self.bb_trabajo_usb is not None:
+            return
+        if self.es_bluetooth and self.armado:
+            self.statusBar().showMessage("Apaga el PID antes de descargar por USB", 6000)
+            return
+        puerto = self.puerto_para_blackbox_usb()
+        if puerto is None:
+            self.statusBar().showMessage(
+                "Conecta el USB de la placa y, si hay varias placas, selecciona su puerto", 8000,
+            )
+            return
+        self.iniciar_descarga_usb(puerto)
+
+    def iniciar_descarga_usb(self, puerto):
+        if self.bb_trabajo_usb is not None:
+            return
+        if getattr(self.ser, "port", None) == puerto:
+            self.desconectar()  # El hilo de descarga usa el puerto en exclusiva.
+        esperado = (self.bb_muestras, self.bb_crc) if self.bb_estado == "guardada" else None
+        self.bb_descarga = None
+        self.bb_auto = False
+        self.bb_trabajo_usb = DescargarBlackboxUSB(puerto, self.ruta_blackbox(), esperado, self)
+        self.bb_trabajo_usb.progreso.connect(self.mostrar_avance_usb)
+        self.bb_trabajo_usb.finished.connect(self.finalizar_descarga_usb)
+        self.mostrar_avance_usb(0)
+        self.bb_trabajo_usb.start()
+
+    def mostrar_avance_usb(self, avance):
+        self.bb_etiqueta.setText(f"Blackbox · descargando por USB {avance} %")
+
+    def finalizar_descarga_usb(self):
+        trabajo = self.bb_trabajo_usb
+        self.bb_trabajo_usb = None
+        if self.cerrar_tras_usb:
+            self.close()
+        elif trabajo.error is not None:
+            self.bb_etiqueta.setText(f"Blackbox · {trabajo.error}")
+        else:
+            self.mostrar_captura_guardada(trabajo.ruta, trabajo.perdidas)
+        trabajo.deleteLater()
+
+    def ruta_blackbox(self):
+        return CARPETA_DATOS / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_balancin_blackbox.csv"
+
+    def mostrar_captura_guardada(self, ruta, perdidas):
+        detalle = f" ({perdidas} muestras perdidas)" if perdidas else ""
+        self.bb_etiqueta.setText(f"Guardado en {ruta.name}{detalle}")
+
+    def pedir_bloque_blackbox(self):
+        self.bb_plazo = time.monotonic() + 1.5
+        self.enviar(f"bb read {self.bb_descarga.offset}")
+
+    def paso_blackbox(self):
+        if not self.es_bluetooth:
+            return
+        ahora = time.monotonic()
+        en_preparacion = self.bb_estado in ("comprobando", "borrando", "marcando")
+        esperando = self.ensayo_pendiente is not None
+        if (en_preparacion or self.bb_auto or esperando) and ahora - self.bb_ultimo_estado >= 1.0:
+            self.bb_ultimo_estado = ahora
+            self.enviar("bb status")
+        if self.ensayo_pendiente is not None and (not self.armado or ahora >= self.ensayo_pendiente):
+            self.ensayo_pendiente = None
+            self.enviar("bb stop")
+            self.pintar_ensayo()
+            self.statusBar().showMessage("La placa no confirmó el inicio del ensayo a 1 kHz", 6000)
+        if self.bb_auto:
+            if self.bb_estado == "guardada" and not self.armado:
+                self.bb_auto = False
+                puerto_usb = self.puerto_para_blackbox_usb()
+                if puerto_usb is not None:
+                    self.iniciar_descarga_usb(puerto_usb)
+                else:
+                    self.descargar_blackbox()
+            elif ahora >= self.bb_plazo:
+                self.bb_auto = False
+                self.bb_etiqueta.setText("Blackbox · esperando el cierre de la captura")
+        if self.bb_descarga is not None and ahora >= self.bb_plazo:
+            if self.bb_reintentos >= 3:
+                self.bb_descarga = None
+                self.bb_etiqueta.setText("Blackbox · descarga interrumpida, pulsa Descargar BT para reintentar")
+            else:
+                self.bb_reintentos += 1
+                self.pedir_bloque_blackbox()
+
+    def leer_blackbox(self, linea):
+        campos = linea.split(maxsplit=5)
+        if len(campos) == 6 and campos[1] == "STATUS":
+            _, _, estado, muestras, perdidas, crc = campos
+            datos = {
+                "sin_flash": "flash no detectada", "vacia": "sin captura",
+                "comprobando": "comprobando memoria", "borrando": "preparando memoria",
+                "marcando": "preparando memoria", "lista": "lista para grabar",
+                "grabando": "grabando a 1 kHz", "cerrando": "cerrando captura",
+                "confirmando": "cerrando captura", "guardada": "captura guardada en la placa",
+                "ocupada": "la zona reservada contiene datos de otro formato",
+                "error_flash": "error de la flash",
+            }
+            if estado not in datos:
+                return
+            try:
+                self.bb_muestras, self.bb_perdidas, self.bb_crc = int(muestras), int(perdidas), int(crc, 16)
+            except ValueError:
+                return
+            cambio = estado != self.bb_estado
+            self.bb_estado = estado
+            if cambio and self.bb_descarga is None and self.bb_trabajo_usb is None:
+                self.bb_etiqueta.setText(f"Blackbox · {datos[estado]}")
+            if estado == "grabando" and self.ensayo_pendiente is not None and self.armado:
+                self.ensayo_pendiente = None
+                self.iniciar_ensayo(blackbox=True)
+        elif len(campos) == 5 and campos[1] == "DATA" and self.bb_descarga is not None:
+            self.leer_bloque_blackbox(campos[2:])
+
+    def leer_bloque_blackbox(self, campos):
+        descarga = self.bb_descarga
+        try:
+            offset, crc, datos = campos
+            if not descarga.aceptar(int(offset), int(crc, 16), datos):
+                return
+        except ValueError:
+            return  # El temporizador vuelve a pedir el offset que falta.
+        self.bb_reintentos = 0
+        if descarga.offset < descarga.total:
+            avance = 100 * descarga.offset // descarga.total
+            self.bb_etiqueta.setText(f"Blackbox · descargando {avance} %")
+            self.pedir_bloque_blackbox()
+            return
+
+        self.bb_descarga = None
+        ruta = self.ruta_blackbox()
+        try:
+            descarga.guardar_csv(ruta)
+        except (OSError, ValueError) as error:
+            self.bb_etiqueta.setText(f"Blackbox · {error}")
+        else:
+            self.mostrar_captura_guardada(ruta, self.bb_perdidas)
+
+    def pintar_blackbox(self):
+        sin_descarga = self.es_bluetooth and self.bb_descarga is None and self.bb_trabajo_usb is None
+        self.bb_preparar.setEnabled(sin_descarga and not self.armado and
+                                   self.bb_estado in ("vacia", "guardada", "error_flash"))
+        self.bb_grabar.setEnabled(sin_descarga and self.bb_estado in ("lista", "grabando"))
+        self.bb_grabar.setText("Parar" if self.bb_estado == "grabando" else "Grabar")
+        self.bb_bajar.setEnabled(sin_descarga and not self.armado and
+                                 self.bb_estado == "guardada" and self.bb_muestras > 0)
+        self.bb_bajar_usb.setEnabled(self.bb_trabajo_usb is None and
+                                     (not self.es_bluetooth or not self.armado))
+
+    def alternar_pitch(self, visible):
+        if visible:
+            self.lienzo.addItem(self.g_pitch, row=4, col=0)
+        else:
+            self.lienzo.removeItem(self.g_pitch)
+
     # Lectura y dibujo -----------------------------------------------------------
     def leer(self):
         if self.ser is None:
@@ -582,25 +891,30 @@ class Monitor(QtWidgets.QMainWindow):
         t = time.monotonic() - self.t0
         for linea in lineas:
             s = linea.decode(errors="replace").strip()
-            if s == "ARM SIN LATIDO":
-                self.statusBar().showMessage("Armado rechazado: falta un latido Bluetooth reciente", 5000)
+            if s.startswith("B "):
+                self.leer_blackbox(s)
+                continue
+            m = GANANCIAS.match(s)
+            if m:
+                self.ganancias_placa = tuple(float(x) for x in m.groups())
+                self.ultima_linea_k = s
                 continue
             m = TEL.match(s)
             if not m:
                 continue
-            g = m.groups()  # t, arm, roll, pitch, yaw, p, q, r, ref, tau, u1, u3, rpm1..rpm4
+            g = m.groups()  # t, arm, roll, pitch, yaw, p, ref, tau, rpm1, rpm3
             self.armado = g[1] == "1"
-            self.ganancias_placa = tuple(float(x) for x in g[16:20])
             self.ultimo_tel = t
             self.ultima_linea_tel = s
-            valores = dict(th=float(g[2]), thd=float(g[5]), ref=float(g[8]),
-                           tau=float(g[9]) * 1000.0, m1=float(g[13]), m3=float(g[15]))
+            valores = dict(th=float(g[2]), pitch=float(g[3]), thd=float(g[5]), ref=float(g[6]),
+                           tau=float(g[7]) * 1000.0, m1=float(g[8]), m3=float(g[9]))
             for k, v in valores.items():
                 self.series[k][0].append(t)
                 self.series[k][1].append(v)
             self.ultimo.update(valores)
             if self.escritor:
-                self.escritor.writerow([f"{t:.4f}", *g, self.seno_f.value() if self.seno.isChecked() else ""])
+                self.escritor.writerow([f"{t:.4f}", *g, *(self.ganancias_placa or ("",) * 4),
+                                        self.seno_f.value() if self.seno.isChecked() else ""])
 
     def dibujar(self):
         t = time.monotonic() - self.t0
@@ -610,13 +924,14 @@ class Monitor(QtWidgets.QMainWindow):
         for k, etiqueta in self.numeros.items():
             etiqueta.setText(f"{self.ultimo[k]:8.1f}" if k in ("tau", "m1", "m3") else f"{self.ultimo[k]:8.2f}")
         self.pintar_onoff()
+        self.pintar_blackbox()
         if self.ganancias_placa:
             kp, ki, kd, beta = self.ganancias_placa
             self.k_placa.setText(f"En la placa: Kp={kp:.4f}  Ki={ki:.4f}  Kd={kd:.4f}  β={beta:.3f}")
         if self.ser is None:
             self.estado.setText("SIN CONEXIÓN")
             self.estado.setStyleSheet("color:#c62828;")
-        elif t - self.ultimo_tel > 0.3:  # TEL llega siempre a 200 Hz
+        elif t - self.ultimo_tel > 0.3:  # la línea T llega a 100 Hz
             self.estado.setText("SIN DATOS")
             self.estado.setStyleSheet("color:#c62828;")
         else:
@@ -672,7 +987,8 @@ class Monitor(QtWidgets.QMainWindow):
         """Ejecuta una orden del puente y devuelve la línea de respuesta."""
         partes = orden.split()
         nombre, args = partes[0], partes[1:]
-        if nombre in ("1", "0", "r", "k"):
+        prueba_motor = nombre in ("1", "2", "3", "4") and len(args) == 1
+        if nombre in ("1", "0", "r", "k") or prueba_motor:
             # Se avisa en la barra de estado para que se vea en la ventana qué ha mandado el script.
             self.statusBar().showMessage(f"Puente: {orden}", 5000)
             if self.ser is None:
@@ -685,6 +1001,19 @@ class Monitor(QtWidgets.QMainWindow):
         if nombre == "1" and not args:
             self.enviar("1")
             return "ok 1"
+
+        if prueba_motor:
+            if not self.es_bluetooth:
+                return "error la prueba de motor requiere Bluetooth"
+            if self.armado:
+                return "error apaga el PID antes de probar el motor"
+            u = float(args[0])
+            if not 0 <= u <= 2047:
+                return "error consigna DShot fuera de [0, 2047]"
+            self.enviar(f"{nombre} {u:.9g}")
+            if self.ser is None:
+                return "error se perdió la conexión con la placa"
+            return f"ok {nombre} {u:.9g}"
 
         if nombre == "r" and len(args) == 1:
             grados = float(args[0])
@@ -731,14 +1060,19 @@ class Monitor(QtWidgets.QMainWindow):
         if nombre == "estado" and not args:
             if self.ser is None:
                 return "error sin conexión con la placa"
-            if not self.ultima_linea_tel:
-                return "error aún no ha llegado ninguna línea TEL"
+            if not self.ultima_linea_tel or not self.ultima_linea_k:
+                return "error aún no han llegado las líneas T y K"
             edad = time.monotonic() - self.t0 - self.ultimo_tel
-            return f"ok edad={edad:.3f} {self.ultima_linea_tel}"
+            return f"ok edad={edad:.3f} {self.ultima_linea_tel} {self.ultima_linea_k}"
 
         return f"error orden no reconocida: {orden}"
 
     def closeEvent(self, evento):
+        if self.bb_trabajo_usb is not None:
+            self.cerrar_tras_usb = True
+            self.bb_trabajo_usb.requestInterruption()
+            evento.ignore()
+            return
         if self.abriendo_bt is not None:
             self.cerrar_al_conectar = True
             evento.ignore()

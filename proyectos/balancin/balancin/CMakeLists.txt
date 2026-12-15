@@ -66,6 +66,10 @@ file(GLOB CONTROLLER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/contr
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CONTROLLER_SOURCES}
+    lib/blackbox/src/blackbox.c
+    lib/blackbox/src/blackbox_flash.c
+    lib/blackbox/src/blackbox_protocolo.c
+    lib/bluetooth/src/comunicacion.c
     lib/icm42688/src/icm-42688.c
     lib/icm42688/src/spi_driver.c
 )
@@ -74,6 +78,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     controller/inc
+    lib/blackbox/inc
+    lib/bluetooth/inc
     lib/icm42688/inc
 )
 

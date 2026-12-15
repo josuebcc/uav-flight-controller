@@ -26,15 +26,60 @@ Si usas un entorno propio, instala el paquete con `python -m pip install -e .` d
 
 Para comprobar el estilo, ejecuta `ruff check .` desde `simulacion/`.
 
-## Parámetros del modelo
+## Modelo con el centro de masas debajo del eje
 
-Se usa un brazo de 0,175 m medido desde el eje hasta cada motor. Del Anexo C se toman
-τ_m = 48 ms, u₀ = 920 DShot, T₀ = 2,49 N y K_u = 4,88 mN/DShot.
+El roll $\phi$ es positivo cuando baja M1 (derecha). La distancia vertical $d$ se toma
+positiva hacia abajo, y el modelo supone que el centro de masas está centrado lateralmente.
+El par de gravedad se opone al desplazamiento angular. [Ecuación del péndulo amortiguado](https://underactuated.mit.edu/pend.html)
 
-El ajuste del barrido dio I = 0,00574749 kg·m², b = 0,03428894 N·m·s/rad y
-m·g·d = 0,03428044 N·m/rad (coeficiente linealizado). El historial de Git conserva
-el CSV `2026-12-11_16-37-52_barrido.csv` en el commit `0ebd529` y el script original
-`bode_balancin.py` en el commit `47a753c`.
+$$
+I\ddot\phi = \tau - b\dot\phi - mgd\sin\phi,\qquad
+\tau = r(T_3 - T_1),\qquad
+\tau_m\dot\tau + \tau = \tau_{\mathrm{ref}}.
+$$
 
-El ajuste escribe el denominador mecánico como `I·s² + b·s − m·g·d`. La simulación
-usa el valor positivo ajustado en el par de gravedad `+m·g·d·sin θ`.
+La linealización cerca de la horizontal da
+
+$$
+G(s) = \frac{\Phi(s)}{\tau_{\mathrm{ref}}(s)}
+     = \frac{1}{(1+\tau_m s)(Is^2+bs+mgd)},\qquad
+s_{1,2}=\frac{-b\pm\sqrt{b^2-4I\,mgd}}{2I},\qquad
+s_m=-\frac{1}{\tau_m}.
+$$
+
+Con $I>0$, $b>0$ y $mgd>0$, los polos mecánicos tienen parte real negativa.
+Los valores iniciales de la simulación ($I=0{,}00874$, $b=0{,}0283$, $mgd=0{,}0326$
+en SI) son provisionales y sirven para ensayar el modelo antes de medir el montaje.
+El ajuste histórico con el centro de masas encima del eje corresponde a $mgd<0$
+en esta convención.
+
+El brazo mide 0,175 m. Del banco de motor se toman $\tau_m=48$ ms, $u_0=920$ DShot,
+$T_0=2{,}49$ N por motor y $K_u=4{,}88$ mN/DShot. Con $\Delta u_{\max}=120$,
+el mezclador opera de 800 a 1040 DShot y limita $|\tau_{\mathrm{ref}}|$ a 0,205 N·m.
+
+## Ecuación del lazo cerrado
+
+Para el PID del firmware, la referencia entra por $\beta K_p + K_i/s$ y la medida
+por $K_p+K_i/s+K_d s/(1+T_f s)$, con $T_f=(2\pi\,15\,\mathrm{Hz})^{-1}$.
+El polinomio característico continuo, sin saturación ni retardo puro, es
+
+$$
+s(1+T_f s)(1+\tau_m s)(Is^2+bs+mgd)
+  +(K_p s+K_i)(1+T_f s)+K_d s^2=0.
+$$
+
+Al despreciar el motor y el filtro, queda $Is^3+(b+K_d)s^2+(mgd+K_p)s+K_i$.
+Si se asignan polos con $(s+\alpha\omega_n)(s^2+2\zeta\omega_n s+\omega_n^2)$,
+las ganancias aproximadas son
+
+$$
+K_p=I(1+2\zeta\alpha)\omega_n^2-mgd,\qquad
+K_i=I\alpha\omega_n^3,\qquad
+K_d=I(2\zeta+\alpha)\omega_n-b.
+$$
+
+Los dos experimentos usan como punto de partida las ganancias históricas a 920 DShot
+$(K_p,K_i,K_d,\beta)=(0{,}1907,0{,}1418,0{,}0333,0{,}354)$.
+`02_polos_ceros.py` comprueba la planta y el lazo con motor y filtro.
+`01_respuesta_balancin.py` compara las respuestas lineal y no lineal a un escalón de 5°.
+Admite `--inercia`, `--b` y `--mgd` para usar los valores que salgan del ensayo.

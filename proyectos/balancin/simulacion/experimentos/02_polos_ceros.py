@@ -1,6 +1,6 @@
 """Experimento 02: polos y ceros, Bode y Nyquist del balancín para unas ganancias dadas.
 
-Planta con motor:   G(s) = 1 / ((τ_m·s + 1)(I·s² + b·s − mgd))
+Planta con motor:   G(s) = 1 / ((τ_m·s + 1)(I·s² + b·s + mgd))
 PID (dos caminos):  T_ref = F(s)·Θ_ref − C(s)·Θ
     F(s) = β·Kp + Ki/s                         (referencia, fuera del lazo)
     C(s) = Kp + Ki/s + Kd·s / (T_f·s + 1)      (medida, dentro del lazo)
@@ -15,10 +15,7 @@ import numpy as np
 from balancin_sim.dynamics import Balancin
 
 # ---------------------------------------------------------------- Ganancias del PID (entrada)
-KP = 0.8397        # [N·m/rad]
-KI = 0.184        # [N·m/(rad·s)]
-KD = 0.0890        # [N·m·s/rad]
-BETA = 0.464       # setpoint weighting de la P, entre 0 y 1
+KP, KI, KD, BETA = 0.1907, 0.1418, 0.0333, 0.354  # firmware a 920 DShot
 F_C = 15.0         # frecuencia de corte del filtro de θ̇ [Hz]
 
 # ---------------------------------------------------------------- Planta
@@ -29,7 +26,7 @@ T_f = 1 / (2 * np.pi * F_C)  # constante de tiempo del filtro [s]
 # ---------------------------------------------------------------- Funciones de transferencia
 s = ct.tf("s")  # variable de Laplace
 
-G = 1 / ((tau_m * s + 1) * (Inercia * s**2 + b_roz_eje * s - mgd))  # planta: motor y barra
+G = 1 / ((tau_m * s + 1) * (Inercia * s**2 + b_roz_eje * s + mgd))
 C = KP + KI / s + KD * s / (T_f * s + 1)  # PID, camino de la medida (dentro del lazo)
 F = BETA * KP + KI / s                     # PID, camino de la referencia
 L = C * G                                 # lazo abierto
@@ -40,6 +37,7 @@ T = ct.minreal(F * ct.feedback(G, C), verbose=False)  # Θ/Θ_ref
 mapa = ct.pole_zero_map(T)
 polos = ct.poles(ct.feedback(L, 1))  # raíces de 1 + C·G = 0
 
+print("Polos de la planta:", np.round(np.sort_complex(ct.poles(G)), 2))
 print("Polos del lazo cerrado:", np.round(np.sort_complex(polos), 2))
 print("Ceros de Θ/Θ_ref:", np.round(np.sort_complex(mapa.zeros), 2))
 print("Lazo cerrado", "ESTABLE" if np.all(polos.real < 0) else "INESTABLE")
@@ -54,18 +52,15 @@ print("Lazo cerrado", "ESTABLE" if np.all(polos.real < 0) else "INESTABLE")
     _,
 ) = ct.stability_margins(L, returnall=True)
 
-print(
-    f"Margen de fase de {margen_fase[0]:.1f}° "
-    f"a {cruces_gan[0]:.2f} rad/s (cruce de 0 dB)"
-)
+for frecuencia, margen in zip(cruces_gan, margen_fase, strict=True):
+    print(f"Margen de fase de {margen:.1f}° a {frecuencia:.2f} rad/s (cruce de 0 dB)")
 for frecuencia, factor in zip(cruces_fase, margen_gan, strict=True):
     margen_db = 20 * np.log10(factor)
     print(
-        f"Margen de ganancia de {margen_db:+.1f} dB (×{factor:.2f}) "f"a {frecuencia:.2f} rad/s (cruce de −180°)"
+        f"Margen de ganancia de {margen_db:+.1f} dB (×{factor:.2f}) "
+        f"a {frecuencia:.2f} rad/s (cruce de −180°)"
     )
 
-
-titulo = f"Kp = {KP}, Ki = {KI}, Kd = {KD}, β = {BETA}, f_c = {F_C} Hz"
 
 # polos y ceros
 ct.pole_zero_plot(mapa, grid=False, title="Polos y ceros de Θ/Θ_ref")
