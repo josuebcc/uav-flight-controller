@@ -22,13 +22,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "comunicacion.h"
 #include "control.h"
 #include "estado.h"
 #include "motors.h"
-#include "usbd_cdc_if.h"
-#include <stdarg.h>
 #include <stdbool.h>
-#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -38,8 +36,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define PERIODO_TEL_MS 5U         /* línea TEL a 200 Hz */
-#define RAD_A_GRADOS 57.29577951f /* 180 / pi */
 /* Entrar en DFU sin BOOT: se deja esta marca en un registro de backup del RTC (sobrevive al
  * reset), se reinicia y, al arrancar, main() salta al bootloader de sistema de la STM32. */
 #define DFU_MARCA       0xDF00B007u
@@ -58,8 +54,9 @@ I2C_HandleTypeDef hi2c2;
 
 SPI_HandleTypeDef hspi3;
 
-/* USER CODE BEGIN PV */
+UART_HandleTypeDef huart3;
 
+/* USER CODE BEGIN PV */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -68,20 +65,13 @@ static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_SPI3_Init(void);
 static void MX_I2C2_Init(void);
+static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* DFU sin BOOT ---------------------------------------------------------------*/
-static volatile bool dfu_pedido; /* lo pone la orden "dfu" (interrupción del USB) */
-
-void dfu_pedir(void)
-{
-  dfu_pedido = true;
-}
-
 /* Al arrancar, antes de HAL_Init(): si está la marca, la borra y salta al bootloader DFU. */
 static void dfu_saltar_si_toca(void)
 {
@@ -101,78 +91,22 @@ static void dfu_saltar_si_toca(void)
   bootloader();                                                /* no vuelve */
 }
 
-/* En el bucle principal: si se pidió DFU y el control está apagado, deja la marca y reinicia. */
-static void dfu_atender(void)
+static volatile bool dfu_pedido; /* lo pone la orden "dfu" por USB (interrupción del USB) */
+
+void dfu_pedir(void)
 {
-  if (!dfu_pedido)
-  {
-    return;
-  }
-  dfu_pedido = false;
-  if (control_leer().armado)
-  {
-    return; /* nunca con los motores en marcha */
-  }
-  motors_stop();
+  dfu_pedido = true;
+}
+
+/* Con el control desarmado: para los motores, deja la marca y reinicia hacia el bootloader. */
+static void dfu_reiniciar(void)
+{
+  control_onoff(0);
   HAL_Delay(20);           /* que salgan las tramas de parada */
   RTC->BKP0R = DFU_MARCA;
   NVIC_SystemReset();
 }
 
-/* Telemetría por USB --------------------------------------------------------*/
-
-/* Envía una línea con formato printf. El USB usa el búfer hasta terminar de
- * enviarlo, así que se alternan dos. Si el USB está ocupado, la línea se
- * descarta (no bloquea). */
-static void enviar_linea(const char *formato, ...)
-{
-  static char buffers[2][192];
-  static unsigned int turno;
-  char *linea = buffers[turno];
-
-  va_list args;
-  va_start(args, formato);
-  const int longitud = vsnprintf(linea, sizeof(buffers[0]), formato, args);
-  va_end(args);
-
-  if (longitud > 0 && (size_t)longitud < sizeof(buffers[0]) &&
-      CDC_Transmit_FS((uint8_t *)linea, (uint16_t)longitud) == USBD_OK)
-  {
-    turno ^= 1U;
-  }
-}
-
-/* TEL: estado global en una línea.
- *   t (ms), arm (0/1), ang = roll, pitch, yaw (°), vel = p, q, r (°/s),
- *   ref = referencia de roll (°), tau = par pedido (N·m),
- *   u = consignas DShot de M1 y M3, rpm = los cuatro motores,
- *   k = ganancias del PID en uso (Kp, Ki, Kd, β). */
-static void enviar_tel(void)
-{
-  const control_tel_t c = control_leer();
-  const estado_t e = estado_leer();
-  enviar_linea("TEL t=%lu arm=%d ang=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f) "
-               "ref=%.2f tau=%.4f u=(%.0f,%.0f) rpm=(%.0f,%.0f,%.0f,%.0f) "
-               "k=(%.4f,%.4f,%.4f,%.3f)\r\n",
-               (unsigned long)c.t_ms, c.armado ? 1 : 0,
-               e.roll * RAD_A_GRADOS, e.pitch * RAD_A_GRADOS, e.yaw * RAD_A_GRADOS,
-               e.p * RAD_A_GRADOS, e.q * RAD_A_GRADOS, e.r * RAD_A_GRADOS,
-               c.roll_ref * RAD_A_GRADOS, c.tau_ref, c.u1, c.u3,
-               motors_rpm(1), motors_rpm(2), motors_rpm(3), motors_rpm(4),
-               c.ganancias.kp, c.ganancias.ki, c.ganancias.kd, c.ganancias.beta);
-}
-
-/* true si han pasado periodo_ms desde *ultimo (y lo actualiza). */
-static bool pasaron_ms(uint32_t *ultimo, uint32_t periodo_ms)
-{
-  const uint32_t ahora = HAL_GetTick();
-  if (ahora - *ultimo < periodo_ms)
-  {
-    return false;
-  }
-  *ultimo = ahora;
-  return true;
-}
 /* USER CODE END 0 */
 
 /**
@@ -183,7 +117,10 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-  dfu_saltar_si_toca(); /* lo primero: si se pidió DFU, al bootloader */
+  dfu_saltar_si_toca(); /* si se pidió DFU, al bootloader */
+  SCB->VTOR = FLASH_BASE; /* también al arrancar con la orden GO del bootloader */
+  __DSB();
+  __ISB();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -208,11 +145,12 @@ int main(void)
   MX_ADC1_Init();
   MX_SPI3_Init();
   MX_I2C2_Init();
+  MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   motors_init();       /* los cuatro motores empiezan parados */
   control_init();      /* control desarmado */
   (void)estado_init(); /* lo último: desde aquí, GYRO_INT llama a estado_actualizar() y control_paso() */
-  uint32_t ultimo_envio = HAL_GetTick();
+  comunicacion_iniciar(&huart3);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -222,12 +160,17 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    dfu_atender(); /* orden "dfu" por USB */
-
-    /* Telemetría: una línea TEL cada 5 ms. */
-    if (pasaron_ms(&ultimo_envio, PERIODO_TEL_MS))
+    if (comunicacion_atender()) /* "dfu" por Bluetooth, ya comprobado el desarmado */
     {
-      enviar_tel();
+      dfu_reiniciar();
+    }
+    if (dfu_pedido) /* "dfu" por USB */
+    {
+      dfu_pedido = false;
+      if (!control_leer().armado) /* nunca con los motores en marcha */
+      {
+        dfu_reiniciar();
+      }
     }
   }
   /* USER CODE END 3 */
@@ -400,6 +343,39 @@ static void MX_SPI3_Init(void)
   /* Drive the idle SCK level before asserting the sensor's chip select. */
   __HAL_SPI_ENABLE(&hspi3);
   /* USER CODE END SPI3_Init 2 */
+
+}
+
+/**
+  * @brief USART3 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART3_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART3_Init 0 */
+
+  /* USER CODE END USART3_Init 0 */
+
+  /* USER CODE BEGIN USART3_Init 1 */
+
+  /* USER CODE END USART3_Init 1 */
+  huart3.Instance = USART3;
+  huart3.Init.BaudRate = 115200;
+  huart3.Init.WordLength = UART_WORDLENGTH_9B;
+  huart3.Init.StopBits = UART_STOPBITS_1;
+  huart3.Init.Parity = UART_PARITY_EVEN;
+  huart3.Init.Mode = UART_MODE_TX_RX;
+  huart3.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart3.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART3_Init 2 */
+
+  /* USER CODE END USART3_Init 2 */
 
 }
 

@@ -22,10 +22,9 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-#include "control.h"
-#include "main.h"     /* dfu_pedir() */
-#include <stdlib.h>
+#include "main.h" /* dfu_pedir() */
 #include <string.h>
+/* USB queda como vía de recuperación y flasheo: sin telemetría, y la única orden es "dfu". */
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -65,7 +64,6 @@
   */
 
 /* USER CODE BEGIN PRIVATE_DEFINES */
-#define GRADOS_A_RAD 0.0174532925f
 /* USER CODE END PRIVATE_DEFINES */
 
 /**
@@ -132,7 +130,6 @@ static int8_t CDC_Receive_FS(uint8_t* pbuf, uint32_t *Len);
 static int8_t CDC_TransmitCplt_FS(uint8_t *pbuf, uint32_t *Len, uint8_t epnum);
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_DECLARATION */
-static void procesar_orden(const char *orden);
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
 /**
@@ -265,10 +262,16 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  /* Por USB solo se atiende "dfu": entrar en el bootloader DFU sin pulsar BOOT. */
+  const char *espacios = " \t\r\n";
   if (*Len > 0U && *Len < APP_RX_DATA_SIZE)
   {
-    Buf[*Len] = '\0'; /* la orden como texto */
-    procesar_orden((const char *)Buf);
+    Buf[*Len] = '\0';
+    const char *orden = (const char *)Buf + strspn((const char *)Buf, espacios);
+    if (strncmp(orden, "dfu", 3) == 0 && orden[3 + strspn(orden + 3, espacios)] == '\0')
+    {
+      dfu_pedir();
+    }
   }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
@@ -291,15 +294,24 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
-  USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
-  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || hcdc == NULL){
-    return USBD_FAIL;
+  HAL_NVIC_DisableIRQ(OTG_FS_IRQn);
+  const USBD_CDC_HandleTypeDef *hcdc = hUsbDeviceFS.pClassData;
+  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || hcdc == NULL || Len > sizeof(UserTxBufferFS))
+  {
+    result = USBD_FAIL;
   }
-  if (hcdc->TxState != 0){
-    return USBD_BUSY;
+  else if (hcdc->TxState != 0U)
+  {
+    result = USBD_BUSY;
   }
-  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
-  result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
+  else
+  {
+    /* El CDC conserva su copia hasta terminar la transferencia. */
+    memcpy(UserTxBufferFS, Buf, Len);
+    USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, Len);
+    result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
+  }
+  HAL_NVIC_EnableIRQ(OTG_FS_IRQn);
   /* USER CODE END 7 */
   return result;
 }
@@ -328,65 +340,6 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
-/* Órdenes por USB (una por línea):
- *   "1"            enciende el control.
- *   "0"            lo apaga y para los motores.
- *   "r <grados>"   referencia de roll (se satura a ±20°).
- *   "k <Kp> <Ki> <Kd> <β>" ganancias del PID (se aplican en el siguiente paso).
- *   "dfu"          entra en el bootloader DFU para flashear (solo con el control apagado). */
-static void procesar_orden(const char *orden)
-{
-  const char *espacios = " \t\r\n";
-  orden += strspn(orden, espacios); /* salta espacios iniciales */
-  char *fin;
-
-  /* "dfu": bootloader para flashear */
-  if (strncmp(orden, "dfu", 3) == 0 && orden[3 + strspn(orden + 3, espacios)] == '\0')
-  {
-    dfu_pedir();
-    return;
-  }
-
-  /* "r <grados>": referencia */
-  if (orden[0] == 'r')
-  {
-    const float grados = strtof(orden + 1, &fin);
-    if (fin != orden + 1 && fin[strspn(fin, espacios)] == '\0')
-    {
-      control_set_referencia(grados * GRADOS_A_RAD);
-    }
-    return;
-  }
-
-  /* "k <Kp> <Ki> <Kd> <β>": ganancias del PID */
-  if (orden[0] == 'k')
-  {
-    float valores[4];
-    const char *p = orden + 1;
-    for (int i = 0; i < 4; i++)
-    {
-      valores[i] = strtof(p, &fin);
-      if (fin == p)
-      {
-        return; /* faltan números */
-      }
-      p = fin;
-    }
-    if (p[strspn(p, espacios)] == '\0')
-    {
-      control_set_ganancias((control_ganancias_t){
-        .kp = valores[0], .ki = valores[1], .kd = valores[2], .beta = valores[3]});
-    }
-    return;
-  }
-
-  /* "1" / "0": encender / apagar */
-  const long valor = strtol(orden, &fin, 10);
-  if (fin != orden && fin[strspn(fin, espacios)] == '\0' && (valor == 0 || valor == 1))
-  {
-    control_onoff((int)valor);
-  }
-}
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**

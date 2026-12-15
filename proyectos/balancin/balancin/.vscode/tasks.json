@@ -12,7 +12,8 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "hide": true
         },
         {
             "label": "Compilar Debug",
@@ -29,7 +30,8 @@
             "dependsOn": "Configurar Debug",
             "problemMatcher": [
                 "$gcc"
-            ]
+            ],
+            "hide": true
         },
         {
             "label": "Generar binario DFU",
@@ -45,7 +47,8 @@
                 "cwd": "${workspaceFolder}"
             },
             "dependsOn": "Compilar Debug",
-            "problemMatcher": []
+            "problemMatcher": [],
+            "hide": true
         },
         {
             "label": "Entrar en DFU",
@@ -54,7 +57,8 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "hide": true
         },
         {
             "label": "Compilar y flashear",
@@ -87,6 +91,52 @@
                 "instanceLimit": 1
             },
             "dependsOrder": "sequence"
+        },
+        {
+            "label": "Flashear por Bluetooth",
+            "type": "process",
+            "command": "${workspaceFolder}/../scripts/flashear_bluetooth.sh",
+            "args": [
+                "build/Debug/balancin.bin"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": [
+                "Generar binario DFU",
+                "Puerto serie BALANCIN-BT"
+            ],
+            "dependsOrder": "sequence",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "runOptions": {
+                "instanceLimit": 1
+            }
+        },
+        {
+            "label": "Puerto serie BALANCIN-BT",
+            "type": "process",
+            "command": "bash",
+            "args": [
+                "-c",
+                "set -eu\npuerto=/dev/rfcomm0\ndirectorio=$(printenv XDG_RUNTIME_DIR || true)\nif [ -z \"$directorio\" ]; then directorio=\"/run/user/$(id -u)\"; fi\nnombre=\"$directorio/BALANCIN-BT\"\nif ! info=$(rfcomm show 0 2>/dev/null); then\n    sudo rfcomm bind 0 98:D3:61:F7:6B:8E 1\n    info=$(rfcomm show 0)\nfi\nif ! printf '%s\\n' \"$info\" | grep -Eiq '^rfcomm0: 98:D3:61:F7:6B:8E channel 1( |$)'; then\n    echo 'Error: /dev/rfcomm0 pertenece a otro dispositivo o canal' >&2\n    exit 1\nfi\nif [ ! -c \"$puerto\" ]; then\n    echo 'Error: el puerto serie /dev/rfcomm0 no está disponible' >&2\n    exit 1\nfi\nif [ \"$(readlink -- \"$nombre\" || true)\" != \"$puerto\" ]; then\n    ln -sT -- \"$puerto\" \"$nombre\"\nfi\nprintf 'BALANCIN-BT: %s → %s\\n' \"$nombre\" \"$puerto\""
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "runOptions": {
+                "instanceLimit": 1
+            }
         }
     ]
 }

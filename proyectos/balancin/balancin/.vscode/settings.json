@@ -1,10 +1,23 @@
 {
     "C_Cpp.default.compileCommands": "${workspaceFolder}/build/Debug/compile_commands.json",
+    "VsCodeTaskButtons.showCounter": false,
     "VsCodeTaskButtons.tasks": [
         {
-            "label": "$(cloud-upload) Compilar y flashear",
+            "label": "$(cloud-upload) Flashear por USB",
             "task": "Compilar y flashear",
-            "tooltip": "Compilar Debug y flashear por USB con la placa en modo DFU",
+            "tooltip": "Compilar y flashear mediante USB DFU",
+            "alignment": "left"
+        },
+        {
+            "label": "$(zap) Flashear por Bluetooth",
+            "task": "Flashear por Bluetooth",
+            "tooltip": "Compilar, grabar y verificar por Bluetooth con el USB desconectado",
+            "alignment": "left"
+        },
+        {
+            "label": "$(plug) Puerto serie BALANCIN-BT",
+            "task": "Puerto serie BALANCIN-BT",
+            "tooltip": "Crear el puerto serie Bluetooth del balancín (BALANCIN-BT)",
             "alignment": "left"
         }
     ]

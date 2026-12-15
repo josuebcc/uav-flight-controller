@@ -54,6 +54,33 @@ echo "0" > /dev/ttyACM0              # apaga y para los motores
 
 Lanza la tarea **Compilar y flashear** de VS Code con el monitor cerrado y el control apagado. La tarea manda `dfu` por el puerto serie: el firmware deja una marca en un registro de backup del RTC, se reinicia y salta al bootloader DFU de la STM32, sin pulsar **BOOT**. Si la placa no responde (firmware antiguo o colgado), conéctala con **BOOT** pulsado y vuelve a lanzar la tarea.
 
+## Bluetooth
+
+El HC-05 se conecta a USART3 en PC10 (TX) y PC11 (RX) a **115200 baudios, 8E1**. Es el formato del bootloader ROM del STM32F405 (AN2606: USART3 en PC10/PC11, 8 bits, paridad par, 1 stop; AN3155: autobaud probado hasta 115200), así que la aplicación y el bootloader comparten la misma UART. La recepción usa DMA1 Stream1, canal 4, en modo circular, configurada en los bloques `USER CODE` del MSP. DShot usa DMA2. El monitor acepta el HC-05 emparejado con Ubuntu como puerto y recibe la trama `TEL` a 25 Hz (~45 % del enlace). Los comandos `0`, `1`, `r`, `k` y `dfu` llegan solo por Bluetooth; por USB solo se atiende `dfu`.
+
+El monitor envía `hb` cada 100 ms mientras recibe telemetría reciente. El armado por Bluetooth requiere un latido reciente. Si pasan 500 ms sin latido, el firmware desarma y para los motores. El control queda desarmado hasta recibir otra orden `1` válida.
+
+### Configuración del HC-05
+
+La UART del HC-05 solo se cambia con comandos AT; los parámetros `-b` y `-m` de stm32flash sobre `/dev/rfcomm0` no llegan al módulo. Se configuró una vez en modo AT completo (alimentarlo con el botón pulsado, LED cada ~2 s, 38400 8N1):
+
+```text
+AT+UART=115200,0,2      → OK        (115200, 1 stop, paridad par)
+AT+UART?                → +UART:115200,0,2
+```
+
+El HC-05 se alimenta de la LiPo, no del USB.
+
+### Flasheo por Bluetooth
+
+Con el USB desconectado (si el bootloader detecta el cable elige DFU), la LiPo puesta, sin hélices, el control desarmado y el monitor cerrado, pulsa **Flashear por Bluetooth**. La tarea compila, genera el `.bin`, enlaza `/dev/rfcomm0` (pide `sudo` solo la primera vez tras reiniciar el PC) y ejecuta [`flashear_bluetooth.sh`](../scripts/flashear_bluetooth.sh):
+
+1. Espera una línea `TEL` y envía `dfu`. El firmware lo rechaza con `DFU ARMADO` si el control está armado; si no, contesta `DFU OK`, para los motores y reinicia hacia el bootloader ROM.
+2. `stm32flash -b 115200 -m 8e1 -w build/Debug/balancin.bin -v -g 0x08000000 /dev/rfcomm0` borra los sectores necesarios, escribe, verifica leyendo la flash y salta a la aplicación.
+3. Comprueba que vuelve a llegar `TEL`.
+
+Tarda unos 2,5 minutos. Si `/dev/rfcomm0` está abierto por otro programa (monitor, Serial Monitor, `rfcomm connect`), el HC-05 solo admite un enlace y el puerto devuelve `EBUSY`: ciérralo antes. La recuperación es por USB: **Flashear por USB** pide `dfu` por `/dev/ttyACM0` y, si el firmware no responde, se conecta la placa con **BOOT** pulsado.
+
 ## Interrupción de la IMU en STM32CubeMX
 
 La IMU avisa de cada muestra nueva por su pin INT1, conectado a `PC3` según la [configuración de Betaflight para la GEPRCF405](https://github.com/betaflight/config/blob/master/configs/GEPR/GEPRCF405/config.h). El driver configura INT1 como pulso push-pull activo en alto.

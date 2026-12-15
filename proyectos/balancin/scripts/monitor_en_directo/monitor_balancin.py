@@ -1,7 +1,7 @@
-"""Monitor del balancín: gráficas en tiempo real y órdenes por USB.
+"""Monitor del balancín: gráficas y órdenes por USB o Bluetooth.
 
 Lee la línea TEL que manda el firmware de balancin/balancin por el puerto serie,
-a 200 Hz y siempre (armado o no): instante, armado, roll/pitch/yaw, p/q/r,
+a 200 Hz por USB y 25 Hz por Bluetooth (armado o no): instante, armado, roll/pitch/yaw, p/q/r,
 referencia, par, consignas de M1 y M3 y rpm de los cuatro motores.
 Ángulos reales del firmware (cuerpo FRD, como Quan Quan): φ = roll y p, sin cambiar
 el signo. φ > 0 = lado derecho abajo.
@@ -35,6 +35,9 @@ import serial.tools.list_ports
 # Cargar PyQt5 primero para que pyqtgraph utilice la misma versión de Qt.
 from PyQt5 import QtCore, QtGui, QtNetwork, QtWidgets
 import pyqtgraph as pg
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bluetooth_balancin import ConexionBluetooth, dispositivos_balancin, puertos_rfcomm
 
 CARPETA_DATOS = Path(__file__).resolve().parent / "datos"
 VENTANA_S = 20.0                  # segundos visibles en las gráficas
@@ -70,12 +73,33 @@ COLUMNAS = ["t_pc_s", "t_placa_ms", "arm", "roll_deg", "pitch_deg", "yaw_deg", "
             "f_seno_hz"]  # frecuencia de la senoidal en marcha (vacío si no hay)
 
 
+class AbrirBluetooth(QtCore.QThread):
+    def __init__(self, direccion, parent):
+        super().__init__(parent)
+        self.direccion = direccion
+        self.enlace = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.enlace = ConexionBluetooth(self.direccion)
+            self.enlace.socket.setblocking(False)
+        except OSError as error:
+            self.error = error
+            if self.enlace is not None:
+                self.enlace.close()
+                self.enlace = None
+
+
 class Monitor(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Balancín")
         self.resize(1350, 880)
         self.ser = None  # sin conectar hasta que se elija el puerto
+        self.es_bluetooth = False
+        self.abriendo_bt = None
+        self.cerrar_al_conectar = False
         self.buffer = b""
         self.t0 = time.monotonic()
         self.ultimo_tel = -1.0  # instante de la última línea TEL (s)
@@ -255,6 +279,7 @@ class Monitor(QtWidgets.QMainWindow):
         self.temporizador(33, self.dibujar)
         self.temporizador(SENO_PERIODO_MS, self.paso_seno)
         self.temporizador(100, self.paso_ensayo)
+        self.temporizador(100, self.latido_bluetooth)
 
     # Utilidades ---------------------------------------------------------------
     def boton(self, texto, accion, color=None):
@@ -282,28 +307,83 @@ class Monitor(QtWidgets.QMainWindow):
         """Rellena la lista y deja elegida la placa (STM32 0483:5740) si está."""
         actual = self.puertos.currentData()
         self.puertos.clear()
+        try:
+            dispositivos = dict(dispositivos_balancin())
+        except OSError:
+            dispositivos = {}  # la lista USB sigue disponible
+        serie_bluetooth = {puerto: direccion for puerto, direccion in puertos_rfcomm().items()
+                           if direccion in dispositivos}
         for p in sorted(serial.tools.list_ports.comports(), key=lambda p: p.device):
-            if p.description == "n/a":  # /dev/ttyS* sin hardware detrás
+            if p.device in serie_bluetooth:
+                etiqueta = f"BALANCIN-BT · {p.device}"
+            elif p.description == "n/a":  # /dev/ttyS* sin hardware detrás
                 continue
-            self.puertos.addItem(f"{p.device}  {p.description}", p.device)
-            if p.device == actual or (actual is None and p.vid == 0x0483 and p.pid == 0x5740):
+            else:
+                etiqueta = f"{p.device}  {p.description}"
+            self.puertos.addItem(etiqueta, p.device)
+            if (p.device == actual or (actual is None and p.vid == 0x0483 and p.pid == 0x5740) or
+                    (actual is not None and serie_bluetooth.get(p.device) == actual)):
+                self.puertos.setCurrentIndex(self.puertos.count() - 1)
+        for direccion, nombre in dispositivos.items():
+            if direccion in serie_bluetooth.values():
+                continue
+            self.puertos.addItem(f"Bluetooth · {nombre} ({direccion})", direccion)
+            if direccion == actual:
                 self.puertos.setCurrentIndex(self.puertos.count() - 1)
 
     def alternar_conexion(self):
         if self.conectar.isChecked():
             puerto = self.puertos.currentData()
+            if not puerto:
+                self.desconectar("Selecciona un puerto USB o un HC-05 emparejado")
+                return
+            if not puerto.startswith("/dev/"):
+                self.abriendo_bt = AbrirBluetooth(puerto, self)
+                self.abriendo_bt.finished.connect(self.finalizar_conexion_bluetooth)
+                self.conectar.setEnabled(False)
+                self.conectar.setText("Conectando…")
+                self.puertos.setEnabled(False)
+                self.abriendo_bt.start()
+                return
             try:
                 self.ser = serial.Serial(puerto, timeout=0, exclusive=True)  # que nadie más lea el puerto a la vez
             except (OSError, serial.SerialException) as error:
                 self.desconectar(f"No se pudo abrir {puerto}: {error}")
                 return
-            self.buffer = b""
-            self.setWindowTitle(f"Balancín ({puerto})")
-            self.conectar.setText("Desconectar")
-            self.puertos.setEnabled(False)
+            self.conexion_lista(puerto, puerto.startswith("/dev/rfcomm"))
         else:
             self.parar()
             self.desconectar()
+
+    def finalizar_conexion_bluetooth(self):
+        trabajo = self.abriendo_bt
+        self.abriendo_bt = None
+        self.conectar.setEnabled(True)
+        self.ser = trabajo.enlace
+        if self.cerrar_al_conectar:
+            self.desconectar()
+            self.close()
+        elif trabajo.error is not None:
+            self.desconectar(f"No se pudo abrir Bluetooth: {trabajo.error}")
+        else:
+            self.conexion_lista(f"Bluetooth {trabajo.direccion}", True)
+        trabajo.deleteLater()
+
+    def conexion_lista(self, puerto, es_bluetooth):
+        self.es_bluetooth = es_bluetooth
+        self.buffer = b""
+        self.ultimo_tel = -1.0
+        self.ultima_linea_tel = ""
+        self.armado = False
+        self.pintar_onoff()
+        self.setWindowTitle(f"Balancín ({puerto})")
+        self.conectar.setText("Desconectar")
+        self.puertos.setEnabled(False)
+
+    def latido_bluetooth(self):
+        if self.es_bluetooth and self.ultimo_tel >= 0:
+            if time.monotonic() - self.t0 - self.ultimo_tel < 0.3:
+                self.enviar("hb")
 
     def desconectar(self, motivo=""):
         if self.ser:
@@ -312,6 +392,7 @@ class Monitor(QtWidgets.QMainWindow):
             except (OSError, serial.SerialException):
                 pass
         self.ser = None
+        self.es_bluetooth = False
         self.conectar.setChecked(False)
         self.conectar.setText("Conectar")
         self.puertos.setEnabled(True)
@@ -325,7 +406,11 @@ class Monitor(QtWidgets.QMainWindow):
             self.statusBar().showMessage("Sin conexión: elige el puerto y pulsa Conectar", 5000)
             return
         try:
-            self.ser.write((orden + "\n").encode())
+            datos = (orden + "\n").encode()
+            if self.es_bluetooth:
+                # Sincroniza el inicio aunque la orden anterior se haya cortado.
+                datos = b"\x00\n" + datos
+            self.ser.write(datos)
         except (OSError, serial.SerialException):
             self.desconectar("Se perdió la conexión con la placa")
 
@@ -486,7 +571,10 @@ class Monitor(QtWidgets.QMainWindow):
         if self.ser is None:
             return
         try:
-            self.buffer += self.ser.read(self.ser.in_waiting or 1)
+            if isinstance(self.ser, ConexionBluetooth):
+                self.buffer += self.ser.read(4096)
+            else:
+                self.buffer += self.ser.read(self.ser.in_waiting or 1)
         except (OSError, serial.SerialException):
             self.desconectar("Se perdió la conexión con la placa (¿desenchufada o en modo BOOT?)")
             return
@@ -494,6 +582,9 @@ class Monitor(QtWidgets.QMainWindow):
         t = time.monotonic() - self.t0
         for linea in lineas:
             s = linea.decode(errors="replace").strip()
+            if s == "ARM SIN LATIDO":
+                self.statusBar().showMessage("Armado rechazado: falta un latido Bluetooth reciente", 5000)
+                continue
             m = TEL.match(s)
             if not m:
                 continue
@@ -648,6 +739,10 @@ class Monitor(QtWidgets.QMainWindow):
         return f"error orden no reconocida: {orden}"
 
     def closeEvent(self, evento):
+        if self.abriendo_bt is not None:
+            self.cerrar_al_conectar = True
+            evento.ignore()
+            return
         self.puente.close()  # deja de aceptar clientes y suelta los que haya
         for sock in self.puente_clientes:
             sock.disconnected.disconnect()  # que no repinte la etiqueta con la ventana ya cerrándose
