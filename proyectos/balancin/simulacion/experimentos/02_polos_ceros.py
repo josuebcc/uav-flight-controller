@@ -3,7 +3,8 @@
 Planta con motor:   G(s) = 1 / ((τ_m·s + 1)(I·s² + b·s + mgd))
 PID (dos caminos):  T_ref = F(s)·Θ_ref − C(s)·Θ
     F(s) = β·Kp + Ki/s                         (referencia, fuera del lazo)
-    C(s) = Kp + Ki/s + Kd·s / (T_f·s + 1)      (medida, dentro del lazo)
+    C(s) = Kp + Ki/s + Kd·s·H_f(s)             (medida, dentro del lazo)
+Filtro de θ̇:        H_f(s) = 1 / (T_f²·s² + √2·T_f·s + 1)  (orden 2; orden 1: 1 / (T_f·s + 1))
 Lazo abierto:       L(s) = C(s)·G(s)
 Lazo cerrado:       Θ/Θ_ref = F·G / (1 + C·G)
 """
@@ -17,6 +18,7 @@ from balancin_sim.dynamics import Balancin
 # ---------------------------------------------------------------- Ganancias del PID (entrada)
 KP, KI, KD, BETA = 0.1907, 0.1418, 0.0333, 0.354  # firmware a 920 DShot
 F_C = 15.0         # frecuencia de corte del filtro de θ̇ [Hz]
+ORDEN_FILTRO = 2   # orden del filtro paso bajo de θ̇ (1 o 2: Butterworth)
 
 # ---------------------------------------------------------------- Planta
 planta = Balancin()
@@ -27,7 +29,12 @@ T_f = 1 / (2 * np.pi * F_C)  # constante de tiempo del filtro [s]
 s = ct.tf("s")  # variable de Laplace
 
 G = 1 / ((tau_m * s + 1) * (Inercia * s**2 + b_roz_eje * s + mgd))
-C = KP + KI / s + KD * s / (T_f * s + 1)  # PID, camino de la medida (dentro del lazo)
+H_f = (
+    1 / (T_f**2 * s**2 + np.sqrt(2) * T_f * s + 1)
+    if ORDEN_FILTRO == 2
+    else 1 / (T_f * s + 1)
+)
+C = KP + KI / s + KD * s * H_f             # PID, camino de la medida (dentro del lazo)
 F = BETA * KP + KI / s                     # PID, camino de la referencia
 L = C * G                                 # lazo abierto
 L.update_names(name="Lazo abierto")

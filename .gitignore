@@ -58,6 +58,7 @@ ensayo_motor_*.csv
 # Libros con derechos de autor, solo locales
 docs/referencias/Chapra-Canale_2007_Metodos-Numericos-para-Ingenieros_5ed.pdf
 docs/referencias/Quan Quan - Introduction to Multicopter Design and Control.pdf
+docs/referencias/Introduction to Multicopter Design and Control.pdf
 
 # Archivos temporales del sistema y del editor
 .DS_Store

@@ -23,9 +23,13 @@
 
 /* USER CODE BEGIN INCLUDE */
 #include "blackbox_protocolo.h"
-#include "comunicacion.h"
-#include "main.h" /* dfu_pedir() */
+#include "control.h"
+#include "main.h"
+#include "motors.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h> /* strcasecmp() */
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -101,8 +105,9 @@ static char orden_usb[48];
 static unsigned int longitud_orden_usb;
 static bool descartar_orden_usb;
 static volatile bool orden_usb_lista;
-static uint8_t respuesta_usb[BLACKBOX_TAM_RESPUESTA(BLACKBOX_BLOQUE_USB)];
+static uint8_t respuesta_usb[BLACKBOX_TAM_RESPUESTA];
 static uint16_t longitud_respuesta_usb;
+static uint32_t prueba_motor_fin; /* tick en que expira el pulso manual (0 = inactivo) */
 _Static_assert(sizeof(respuesta_usb) <= APP_TX_DATA_SIZE, "el bloque debe caber en CDC TX");
 /* USER CODE END PRIVATE_VARIABLES */
 
@@ -272,42 +277,26 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-  /* Conserva la orden DFU incluso si llega sin fin de línea. */
-  const char *espacios = " \t\r\n";
-  if (*Len > 0U && *Len < APP_RX_DATA_SIZE)
+  for (uint32_t i = 0; i < *Len && !orden_usb_lista; i++)
   {
-    Buf[*Len] = '\0';
-    const char *orden = (const char *)Buf + strspn((const char *)Buf, espacios);
-    if (longitud_orden_usb == 0 && !descartar_orden_usb &&
-        strncmp(orden, "dfu", 3) == 0 && orden[3 + strspn(orden + 3, espacios)] == '\0')
+    const uint8_t byte = Buf[i];
+    if (byte == '\r' || byte == '\n')
     {
-      dfu_pedir();
-    }
-    else
-    {
-      /* El PC espera una respuesta antes de pedir el siguiente bloque. */
-      for (uint32_t i = 0; i < *Len && !orden_usb_lista; i++)
+      if (!descartar_orden_usb && longitud_orden_usb != 0)
       {
-        const uint8_t byte = Buf[i];
-        if (byte == '\r' || byte == '\n')
-        {
-          if (!descartar_orden_usb && longitud_orden_usb != 0)
-          {
-            orden_usb[longitud_orden_usb] = '\0';
-            orden_usb_lista = true;
-          }
-          longitud_orden_usb = 0;
-          descartar_orden_usb = false;
-        }
-        else if (byte == 0 || longitud_orden_usb == sizeof(orden_usb) - 1)
-        {
-          descartar_orden_usb = true;
-        }
-        else if (!descartar_orden_usb)
-        {
-          orden_usb[longitud_orden_usb++] = (char)byte;
-        }
+        orden_usb[longitud_orden_usb] = '\0';
+        orden_usb_lista = true;
       }
+      longitud_orden_usb = 0;
+      descartar_orden_usb = false;
+    }
+    else if (byte == 0 || longitud_orden_usb == sizeof(orden_usb) - 1)
+    {
+      descartar_orden_usb = true;
+    }
+    else if (!descartar_orden_usb)
+    {
+      orden_usb[longitud_orden_usb++] = (char)byte;
     }
   }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
@@ -377,9 +366,75 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
-/* SPI, CRC y formato de la respuesta en el bucle principal. */
+static const char AYUDA_USB[] =
+  "Comandos USB:\r\n"
+  "  HELP             muestra esta ayuda\r\n"
+  "  <motor> <u>      acciona el motor 1..4 con DShot 0..2047 durante 1 s\r\n"
+  "  0                para los cuatro motores\r\n"
+  "  bb status        estado de la captura Blackbox\r\n"
+  "  bb read <offset> descarga un bloque de la Blackbox\r\n";
+
+static uint16_t procesar_orden_usb(const char *orden, char *salida, size_t cap)
+{
+  while (*orden == ' ' || *orden == '\t')
+  {
+    orden++;
+  }
+  if (strcasecmp(orden, "help") == 0)
+  {
+    memcpy(salida, AYUDA_USB, sizeof(AYUDA_USB) - 1U);
+    return (uint16_t)(sizeof(AYUDA_USB) - 1U);
+  }
+  if (strcmp(orden, "0") == 0)
+  {
+    prueba_motor_fin = 0U;
+    control_onoff(0);
+    return (uint16_t)snprintf(salida, cap, "OK motores parados\r\n");
+  }
+  if (strcmp(orden, "bb status") == 0)
+  {
+    return blackbox_formatear_estado(salida, cap);
+  }
+  uint32_t offset;
+  if (strncmp(orden, "bb ", 3) == 0 && blackbox_parsear_offset(orden + 3, &offset))
+  {
+    if (prueba_motor_fin != 0U || control_leer().armado)
+    {
+      return (uint16_t)snprintf(salida, cap, "B ERROR motores_activos\n");
+    }
+    return blackbox_formatear_bloque(offset, salida, cap);
+  }
+
+  /* "<motor> <u>": prueba manual de un motor durante 1 s */
+  char *fin;
+  const long motor = strtol(orden, &fin, 10);
+  if (fin != orden && (*fin == ' ' || *fin == '\t') && motor >= 1 && motor <= 4)
+  {
+    const char *arg = fin;
+    const float u = strtof(arg, &fin);
+    while (*fin == ' ' || *fin == '\t')
+    {
+      fin++;
+    }
+    if (fin != arg && *fin == '\0' && u >= 0.0f && u <= 2047.0f)
+    {
+      control_onoff(0);
+      motors_set((uint8_t)motor, u);
+      prueba_motor_fin = (u > 0.0f) ? (HAL_GetTick() + 1000U) : 0U;
+      return (uint16_t)snprintf(salida, cap, "OK M%ld = %.0f\r\n", motor, u);
+    }
+  }
+  return (uint16_t)snprintf(salida, cap, "Comando desconocido. Escribe HELP\r\n");
+}
+
+/* SPI, CRC y órdenes USB en el bucle principal. */
 void CDC_Atender_FS(void)
 {
+  if (prueba_motor_fin != 0U && (int32_t)(HAL_GetTick() - prueba_motor_fin) >= 0)
+  {
+    prueba_motor_fin = 0U;
+    motors_stop();
+  }
   if (longitud_respuesta_usb == 0 && orden_usb_lista)
   {
     char orden[sizeof(orden_usb)];
@@ -389,24 +444,9 @@ void CDC_Atender_FS(void)
     orden_usb_lista = false;
     HAL_NVIC_EnableIRQ(OTG_FS_IRQn);
 
-    uint32_t offset;
-    if (recibida && strcmp(orden, "bb status") == 0)
+    if (recibida)
     {
-      longitud_respuesta_usb = blackbox_formatear_estado((char *)respuesta_usb, sizeof(respuesta_usb));
-    }
-    else if (recibida && strncmp(orden, "bb ", 3) == 0 && blackbox_parsear_offset(orden + 3, &offset))
-    {
-      if (comunicacion_motores_activos())
-      {
-        const char error[] = "B ERROR motores_activos\n";
-        memcpy(respuesta_usb, error, sizeof(error) - 1);
-        longitud_respuesta_usb = sizeof(error) - 1;
-      }
-      else
-      {
-        longitud_respuesta_usb = blackbox_formatear_bloque(offset, BLACKBOX_BLOQUE_USB,
-            (char *)respuesta_usb, sizeof(respuesta_usb));
-      }
+      longitud_respuesta_usb = procesar_orden_usb(orden, (char *)respuesta_usb, sizeof(respuesta_usb));
     }
   }
   if (longitud_respuesta_usb != 0 &&

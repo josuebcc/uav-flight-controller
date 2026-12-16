@@ -10,7 +10,6 @@ from pathlib import Path
 
 MUESTRA = struct.Struct("<IhhhhHH")
 BIT_ARMADO = 1 << 31
-BLOQUE_BLUETOOTH = 768
 BLOQUE_USB = 1440
 MAX_MUESTRAS = 80_000
 INTENTOS_USB = 3
@@ -18,12 +17,11 @@ COLUMNAS = ("t_placa_ms", "arm", "roll_deg", "p_dps", "ref_deg", "tau_Nm", "rpm_
 
 
 class DescargaBlackbox:
-    def __init__(self, muestras, crc, bloque=BLOQUE_BLUETOOTH):
+    def __init__(self, muestras, crc):
         if not 0 < muestras <= MAX_MUESTRAS:
             raise ValueError("número de muestras fuera del rango")
         self.total = muestras * MUESTRA.size
         self.crc = crc
-        self.bloque = bloque
         self.datos = bytearray()
 
     @property
@@ -35,7 +33,7 @@ class DescargaBlackbox:
         if offset != self.offset:
             return False
         datos = base64.b64decode(texto, validate=True)
-        if len(datos) != min(self.bloque, self.total - offset) or not datos:
+        if len(datos) != min(BLOQUE_USB, self.total - offset) or not datos:
             raise ValueError("longitud de bloque incorrecta")
         if zlib.crc32(datos) != crc:
             raise ValueError("CRC de bloque incorrecto")
@@ -68,7 +66,7 @@ class DescargaBlackbox:
 
 
 def volcar_por_usb(enlace, progreso, cancelado, esperado=None):
-    """Descarga por CDC con el mismo formato y CRC que el enlace Bluetooth."""
+    """Descarga por USB CDC y valida los bloques y la captura completa."""
     buffer = bytearray()
 
     def respuestas(orden):
@@ -104,7 +102,7 @@ def volcar_por_usb(enlace, progreso, cancelado, esperado=None):
         raise ValueError("La Blackbox todavía no tiene una captura guardada")
     if esperado is not None and esperado != (muestras, crc):
         raise ValueError("La captura del puerto USB es distinta de la anunciada por Bluetooth")
-    descarga = DescargaBlackbox(muestras, crc, bloque=BLOQUE_USB)
+    descarga = DescargaBlackbox(muestras, crc)
     ultimo_avance = 0
     while descarga.offset < descarga.total:
         offset = descarga.offset

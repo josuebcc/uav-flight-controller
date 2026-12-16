@@ -23,15 +23,6 @@ void pid_init(pid_ctrl_t *pid, float kp, float ki, float kd, float beta, float t
   pid_reiniciar(pid);
 }
 
-void pid_set_ganancias(pid_ctrl_t *pid, float kp, float ki, float kd, float beta, float tt)
-{
-  pid->kp = kp;
-  pid->ki = ki;
-  pid->kd = kd;
-  pid->beta = beta;
-  pid->tt = tt;
-}
-
 void pid_reiniciar(pid_ctrl_t *pid)
 {
   pid->integral = 0.0f;

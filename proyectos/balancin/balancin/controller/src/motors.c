@@ -4,7 +4,7 @@
  *
  * Manda la consigna DShot de cada motor (saturada) y traduce la telemetría del
  * ESC (eRPM) a rpm.
- * Todo lo del protocolo queda en lib/dshot.
+ * Todo lo del protocolo queda en Drivers/dshot.
  */
 
 /* Includes ------------------------------------------------------------------*/
@@ -22,6 +22,7 @@
 
 /* Estado --------------------------------------------------------------------*/
 static float rpm[DSHOT_MOTORES]; /* última velocidad válida de cada motor */
+static volatile bool rpm_nueva[DSHOT_MOTORES];
 
 /* API -----------------------------------------------------------------------*/
 void motors_init(void)
@@ -66,6 +67,18 @@ float motors_rpm(uint8_t motor)
     if (dshot_poll(motor - 1U, &r) && r.valid && !r.tel.edt)
     {
         rpm[motor - 1U] = (float)r.tel.erpm / POLE_PAIRS;
+        rpm_nueva[motor - 1U] = true;
     }
     return rpm[motor - 1U];
+}
+
+float motors_rpm_telemetria(uint8_t motor)
+{
+    motor = (motor < 1U) ? 1U : (motor > DSHOT_MOTORES) ? DSHOT_MOTORES : motor;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const float velocidad = rpm_nueva[motor - 1U] ? rpm[motor - 1U] : -1.0f;
+    rpm_nueva[motor - 1U] = false;
+    __set_PRIMASK(primask);
+    return velocidad;
 }

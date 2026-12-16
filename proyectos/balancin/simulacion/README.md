@@ -23,6 +23,7 @@ Si usas un entorno propio, instala el paquete con `python -m pip install -e .` d
 - [`integrators/one_step.py`](src/balancin_sim/integrators/one_step.py) contiene Euler, Heun y RK4.
 - [`simulacion.py`](src/balancin_sim/simulacion.py) contiene los bucles en lazo abierto y cerrado.
 - [`control/pid.py`](src/balancin_sim/control/pid.py) contiene el PID discreto (`Pid`, con `beta` y `tt` opcionales).
+- [`control/filtro.py`](src/balancin_sim/control/filtro.py) contiene la base IIR común (`Filtro`), el paso bajo de 1.er y 2.º orden (`FiltroPasoBajo`) y el notch biquad (`FiltroNotch`).
 
 Para comprobar el estilo, ejecuta `ruff check .` desde `simulacion/`.
 
@@ -60,12 +61,13 @@ el mezclador opera de 800 a 1040 DShot y limita $|\tau_{\mathrm{ref}}|$ a 0,205 
 ## Ecuación del lazo cerrado
 
 Para el PID del firmware, la referencia entra por $\beta K_p + K_i/s$ y la medida
-por $K_p+K_i/s+K_d s/(1+T_f s)$, con $T_f=(2\pi\,15\,\mathrm{Hz})^{-1}$.
-El polinomio característico continuo, sin saturación ni retardo puro, es
+por $K_p+K_i/s+K_d s\,H_f(s)$, donde $H_f(s)=1/(1+\sqrt{2}\,T_f s+T_f^2 s^2)$ es el paso bajo
+Butterworth de 2.º orden con $T_f=(2\pi\,15\,\mathrm{Hz})^{-1}$ (o $1/(1+T_f s)$ en 1.er orden).
+El polinomio característico continuo con el filtro de 2.º orden, sin saturación ni retardo puro, es
 
 $$
-s(1+T_f s)(1+\tau_m s)(Is^2+bs+mgd)
-  +(K_p s+K_i)(1+T_f s)+K_d s^2=0.
+s(1+\sqrt{2}\,T_f s+T_f^2 s^2)(1+\tau_m s)(Is^2+bs+mgd)
+  +(K_p s+K_i)(1+\sqrt{2}\,T_f s+T_f^2 s^2)+K_d s^2=0.
 $$
 
 Al despreciar el motor y el filtro, queda $Is^3+(b+K_d)s^2+(mgd+K_p)s+K_i$.

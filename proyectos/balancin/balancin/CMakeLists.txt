@@ -39,20 +39,20 @@ add_subdirectory(cmake/stm32cubemx)
 
 # Librería DShot bidireccional
 add_library(dshot STATIC
-    lib/dshot/dshot.c
-    lib/dshot/dshot_decode.c
-    lib/dshot/timebase.c
+    Drivers/dshot/dshot.c
+    Drivers/dshot/dshot_decode.c
+    Drivers/dshot/timebase.c
 )
-target_include_directories(dshot PUBLIC lib/dshot)
+target_include_directories(dshot PUBLIC Drivers/dshot)
 target_link_libraries(dshot PRIVATE stm32cubemx)
 
 # x-io Fusion v1.3.4 (MIT), upstream commit 1c688c3e924e22b3173c4475b334a9f2cf48f551.
-add_subdirectory(lib/fusion)
+add_subdirectory(Drivers/fusion)
 target_link_libraries(Fusion PUBLIC m)
 
 # Infineon sensor-xensiv-dps3xx release-v2.0.0 (Apache-2.0), core-lib release-v1.6.0 headers.
-add_library(dps310 STATIC lib/dps310/xensiv_dps3xx.c)
-target_include_directories(dps310 PUBLIC lib/dps310 lib/dps310/core-lib)
+add_library(dps310 STATIC Drivers/dps310/xensiv_dps3xx.c)
+target_include_directories(dps310 PUBLIC Drivers/dps310 Drivers/dps310/core-lib)
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -66,21 +66,21 @@ file(GLOB CONTROLLER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/contr
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${CONTROLLER_SOURCES}
-    lib/blackbox/src/blackbox.c
-    lib/blackbox/src/blackbox_flash.c
-    lib/blackbox/src/blackbox_protocolo.c
-    lib/bluetooth/src/comunicacion.c
-    lib/icm42688/src/icm-42688.c
-    lib/icm42688/src/spi_driver.c
+    Drivers/blackbox/src/blackbox.c
+    Drivers/blackbox/src/blackbox_flash.c
+    Drivers/blackbox/src/blackbox_protocolo.c
+    Drivers/bluetooth/src/comunicacion.c
+    Drivers/icm42688/src/icm-42688.c
+    Drivers/icm42688/src/spi_driver.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     controller/inc
-    lib/blackbox/inc
-    lib/bluetooth/inc
-    lib/icm42688/inc
+    Drivers/blackbox/inc
+    Drivers/bluetooth/inc
+    Drivers/icm42688/inc
 )
 
 # Add project symbols (macros)

@@ -29,4 +29,7 @@ void motors_stop(void);
 /* Velocidad del motor en rpm (mecánicas), según la telemetría del ESC. */
 float motors_rpm(uint8_t motor);
 
+/* Devuelve la última lectura nueva desde la anterior consulta, o -1 si falta. */
+float motors_rpm_telemetria(uint8_t motor);
+
 #endif /* MOTORS_H */

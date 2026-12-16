@@ -272,7 +272,7 @@ void OTG_FS_IRQHandler(void)
 }
 
 /* USER CODE BEGIN 1 */
-/* DShot (lib/dshot). TIM2 marca el inicio de cada trama; grupo 0 = TIM1 (M1-M3), grupo 1 = TIM8 (M4). */
+/* DShot (Drivers/dshot). TIM2 marca el inicio de cada trama; grupo 0 = TIM1 (M1-M3), grupo 1 = TIM8 (M4). */
 void TIM2_IRQHandler(void)
 {
   if (TIM2->SR & TIM_SR_UIF)

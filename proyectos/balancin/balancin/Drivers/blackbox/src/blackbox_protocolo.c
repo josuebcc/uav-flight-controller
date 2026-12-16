@@ -30,18 +30,17 @@ uint16_t blackbox_formatear_estado(char *texto, uint16_t capacidad)
     return n > 0 && n < capacidad ? (uint16_t)n : 0;
 }
 
-uint16_t blackbox_formatear_bloque(uint32_t offset, uint16_t bloque, char *respuesta,
-                                  uint16_t capacidad)
+uint16_t blackbox_formatear_bloque(uint32_t offset, char *respuesta, uint16_t capacidad)
 {
     static const char alfabeto[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     static uint8_t bytes[BLACKBOX_BLOQUE_USB];
     static const char error[] = "B ERROR lectura\n";
-    if (bloque > sizeof(bytes) || capacidad < BLACKBOX_TAM_RESPUESTA(bloque))
+    if (capacidad < BLACKBOX_TAM_RESPUESTA)
     {
         return 0;
     }
 
-    const uint16_t longitud = blackbox_leer(offset, bytes, bloque);
+    const uint16_t longitud = blackbox_leer(offset, bytes, sizeof(bytes));
     if (longitud == 0)
     {
         memcpy(respuesta, error, sizeof(error) - 1);

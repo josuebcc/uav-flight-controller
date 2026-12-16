@@ -28,7 +28,6 @@
 #include "estado.h"
 #include "motors.h"
 #include "usbd_cdc_if.h"
-#include <stdbool.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -38,10 +37,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-/* Entrar en DFU sin BOOT: se deja esta marca en un registro de backup del RTC (sobrevive al
- * reset), se reinicia y, al arrancar, main() salta al bootloader de sistema de la STM32. */
-#define DFU_MARCA       0xDF00B007u
-#define DFU_SISTEMA     0x1FFF0000u /* bootloader de sistema (ROM) del STM32F405 */
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -74,40 +70,6 @@ static void MX_USART3_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* Al arrancar, antes de HAL_Init(): si está la marca, la borra y salta al bootloader DFU. */
-static void dfu_saltar_si_toca(void)
-{
-  __HAL_RCC_PWR_CLK_ENABLE();
-  HAL_PWR_EnableBkUpAccess(); /* acceso a los registros de backup del RTC */
-  if (RTC->BKP0R != DFU_MARCA)
-  {
-    return; /* arranque normal */
-  }
-  RTC->BKP0R = 0U; /* la próxima vez, arranque normal */
-
-  /* Con el micro recién reiniciado no hay periféricos ni interrupciones en marcha: */
-  __HAL_RCC_SYSCFG_CLK_ENABLE();
-  __HAL_SYSCFG_REMAPMEMORY_SYSTEMFLASH();                     /* la ROM del bootloader en 0x0 */
-  void (*bootloader)(void) = (void (*)(void))(*(volatile uint32_t *)(DFU_SISTEMA + 4U)); /* antes de cambiar la pila */
-  __set_MSP(*(volatile uint32_t *)DFU_SISTEMA);                /* su pila */
-  bootloader();                                                /* no vuelve */
-}
-
-static volatile bool dfu_pedido; /* lo pone la orden "dfu" por USB (interrupción del USB) */
-
-void dfu_pedir(void)
-{
-  dfu_pedido = true;
-}
-
-/* Con el control desarmado: para los motores, deja la marca y reinicia hacia el bootloader. */
-static void dfu_reiniciar(void)
-{
-  control_onoff(0);
-  HAL_Delay(20);           /* que salgan las tramas de parada */
-  RTC->BKP0R = DFU_MARCA;
-  NVIC_SystemReset();
-}
 
 /* USER CODE END 0 */
 
@@ -119,7 +81,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-  dfu_saltar_si_toca(); /* si se pidió DFU, al bootloader */
+
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -160,17 +122,9 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    blackbox_atender();    /* consume la cola de RAM y atiende la flash SPI */
-    CDC_Atender_FS();      /* descarga de la Blackbox por USB */
+    blackbox_atender();     /* consume la cola de RAM y atiende la flash SPI */
+    CDC_Atender_FS();       /* órdenes y descarga de la Blackbox por USB */
     comunicacion_atender(); /* telemetría y órdenes por Bluetooth */
-    if (dfu_pedido) /* "dfu" por USB */
-    {
-      dfu_pedido = false;
-      if (!control_esta_armado() && !blackbox_ocupada())
-      {
-        dfu_reiniciar();
-      }
-    }
   }
   /* USER CODE END 3 */
 }

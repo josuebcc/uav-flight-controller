@@ -11,9 +11,14 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 ## Monitor en directo
 
-El monitor muestra φ (roll), p y las rpm de M1 y M3 a partir de la línea `T`, y el pitch para nivelar el montaje. Permite parar
-los motores y grabar la sesión en un CSV. El armado y las referencias, incluida la señal
-senoidal manual, requieren un firmware con PID. [Monitor](scripts/monitor_en_directo/monitor_balancin.py)
+El monitor muestra φ (roll), p, el par pedido y las RPM de M1 y M3. Permite parar los
+motores y grabar la telemetría en un CSV. [Monitor](scripts/monitor_en_directo/monitor_balancin.py)
+
+Con el PID armado por Bluetooth, escribe una expresión en **Función de roll** y pulsa
+**Generar referencia**. El tiempo `t` empieza en cero y se mide en segundos. La salida
+está en grados, se envía a 50 Hz y se limita a ±20°. Por ejemplo, `5*sin(2*pi*0.5*t)`
+genera una senoide, `8 if t < 2 else -8` un escalón y `5` mantiene 5°. **Parar función**
+vuelve a 0°.
 
 Para usar Bluetooth en Ubuntu, selecciona el HC-05 emparejado en la lista de puertos. El monitor recibe telemetría a 100 Hz y envía el latido necesario para el armado inalámbrico. [Configuración del firmware y flasheo](balancin/README.md#bluetooth)
 
@@ -25,35 +30,14 @@ source ../../.venv/bin/activate
 python scripts/monitor_en_directo/monitor_balancin.py
 ```
 
-## Identificación a 920 DShot
-
-Con el firmware actualizado, una grabación con el control apagado permite comprobar si
-la barra vuelve por sí sola al equilibrio. Esa respuesta libre da los cocientes
-`b/I` y `mgd/I`. Para estimar cada parámetro hace falta un par de excitación conocido.
-
-El botón **Ensayo de identificación** del monitor graba el ensayo con el control encendido
-y una referencia senoidal de amplitud moderada a 0,3, 0,5, 1 y 1,5 Hz. Desde esta carpeta,
-con el entorno activado, analiza el CSV guardado por el monitor.
-
-```bash
-python scripts/identificacion/identificar_planta.py ruta_al_csv
-```
-
-El ajuste estima `I`, `b`, `mgd` y el retardo puro usando 48 ms para el polo del motor.
-El signo esperado de `mgd` es positivo con el nuevo montaje. Los CSV antiguos tomados a
-1200 DShot se analizan con `--u0 1200`. [Modelo y comparación con simulación](simulacion/README.md)
-
 ## Grabación a 1 kHz
 
 1. Conecta el monitor por Bluetooth, deja el PID en OFF y pulsa **Preparar** en la fila de la Blackbox.
-2. Cuando indique **lista para grabar**, arma el PID y pulsa **Ensayo de identificación**.
-3. Al terminar el ensayo, el monitor desarma el PID y descarga el CSV de 1 kHz. Usa el puerto
-   USB CDC si está conectado y puede identificarlo. Con Bluetooth, el volcado de 75 segundos
-   tarda alrededor de tres minutos. El CSV termina en `_balancin_blackbox.csv`.
+2. Cuando indique **lista para grabar**, pulsa **Grabar**. Usa **Parar** para terminar la
+   captura. Desarmar el PID también cierra la grabación si el control llegó a estar armado.
+3. Con los motores parados, conecta el cable y pulsa **Descargar USB**. El monitor
+   guarda el archivo `_balancin_blackbox.csv`.
 
-Para una captura libre, **Grabar** y **Parar** controlan el registro manual. Con el PID apagado,
-**Descargar USB** o **Descargar BT** recuperan la última captura guardada. Puedes conectar el
-USB después de grabar y cambiar a **Descargar USB** durante una descarga Bluetooth.
-Cada captura dura hasta 80 segundos. **Preparar** una nueva sustituye la anterior en la placa.
-El registro de 1 kHz guarda el giróscopo crudo. Las columnas de RPM llevan el último valor de
-la telemetría de 100 Hz. [Almacenamiento y formato](balancin/README.md#blackbox-a-1-khz)
+Cada captura dura hasta 80 segundos. **Preparar** una nueva sustituye la anterior en
+la placa. El registro guarda el giro antes de los notch y el paso bajo, junto con
+las últimas RPM recibidas de cada motor. [Almacenamiento y formato](balancin/README.md#blackbox-a-1-khz)

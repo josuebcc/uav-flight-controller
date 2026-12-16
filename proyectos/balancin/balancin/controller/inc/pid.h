@@ -26,9 +26,6 @@ typedef struct {
 void pid_init(pid_ctrl_t *pid, float kp, float ki, float kd, float beta, float tt,
               float h, float u_min, float u_max);
 
-/* Cambia las ganancias sin tocar la integral (sin salto en la salida por la I). */
-void pid_set_ganancias(pid_ctrl_t *pid, float kp, float ki, float kd, float beta, float tt);
-
 /* Borra la integral. */
 void pid_reiniciar(pid_ctrl_t *pid);
 
