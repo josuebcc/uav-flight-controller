@@ -398,7 +398,7 @@ static uint16_t procesar_orden_usb(const char *orden, char *salida, size_t cap)
   uint32_t offset;
   if (strncmp(orden, "bb ", 3) == 0 && blackbox_parsear_offset(orden + 3, &offset))
   {
-    if (prueba_motor_fin != 0U || control_leer().armado)
+    if (prueba_motor_fin != 0U || control_armado())
     {
       return (uint16_t)snprintf(salida, cap, "B ERROR motores_activos\n");
     }

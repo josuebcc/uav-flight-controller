@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(BLACKBOX_BLOQUE_USB % BLACKBOX_TAM_MUESTRA_V1 == 0 &&
+               BLACKBOX_BLOQUE_USB % BLACKBOX_TAM_MUESTRA_V2 == 0 &&
+               BLACKBOX_BLOQUE_USB % BLACKBOX_TAM_MUESTRA_IMU == 0,
+               "los bloques USB deben terminar en el límite de una muestra");
+
 bool blackbox_parsear_offset(const char *orden, uint32_t *offset)
 {
     if (strncmp(orden, "read ", 5) != 0 || orden[5] < '0' || orden[5] > '9')
@@ -25,8 +30,14 @@ bool blackbox_parsear_offset(const char *orden, uint32_t *offset)
 uint16_t blackbox_formatear_estado(char *texto, uint16_t capacidad)
 {
     const blackbox_estado_t bb = blackbox_estado();
-    const int n = snprintf(texto, capacidad, "B STATUS %s %lu %lu %08lx\n",
-        bb.estado, (unsigned long)bb.muestras, (unsigned long)bb.perdidas, (unsigned long)bb.crc);
+    char nombre_imu[16] = " imu";
+    if (bb.corte_acel_hz > 0U)
+    {
+        snprintf(nombre_imu, sizeof(nombre_imu), " imu-%lu", (unsigned long)bb.corte_acel_hz);
+    }
+    const int n = snprintf(texto, capacidad, "B STATUS %s %lu %lu %08lx %u%s\n",
+        bb.estado, (unsigned long)bb.muestras, (unsigned long)bb.perdidas,
+        (unsigned long)bb.crc, (unsigned int)bb.tam_muestra, bb.formato_imu ? nombre_imu : "");
     return n > 0 && n < capacidad ? (uint16_t)n : 0;
 }
 

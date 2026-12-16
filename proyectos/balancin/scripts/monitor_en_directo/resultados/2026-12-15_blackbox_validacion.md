@@ -1,6 +1,6 @@
 # Validación con la Blackbox a 920 DShot
 
-[Captura a 1 kHz](../../monitor_en_directo/datos/2026-12-15_20-29-21_balancin_blackbox.csv) · [Telemetría simultánea a 100 Hz](../../monitor_en_directo/datos/2026-12-15_20-21-10_balancin_ident.csv) · [Caída libre anterior](2026-12-15_cm_bajo.md) · [Comparación espectral y con simulación](2026-12-15_blackbox_validacion.png)
+[Captura a 1 kHz](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-29-21_balancin_blackbox.csv) · [Telemetría simultánea a 100 Hz](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-21-10_balancin_ident.csv) · [Caída libre anterior](2026-12-15_cm_bajo.md) · [Comparación espectral y con simulación](2026-12-15_blackbox_validacion.png)
 
 ## Vibración
 
@@ -54,8 +54,8 @@ con una excitación de par conocida e independiente del movimiento medido.
 
 Se mantuvieron los cocientes de la caída libre $b/I=0{,}459$ s⁻¹ y
 $mgd/I=7{,}707$ s⁻². Se ajustó la escala del par a las componentes complejas de roll
-a 1 y 1,5 Hz en el [primer ensayo con motores](../../monitor_en_directo/datos/2026-12-15_19-50-33_balancin_ident.csv),
-la captura Blackbox y el [ensayo de las 20:35](../../monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv).
+a 1 y 1,5 Hz en el [primer ensayo con motores](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_19-50-33_balancin_ident.csv),
+la captura Blackbox y el [ensayo de las 20:35](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv).
 Para cada tramo se descartaron los primeros 2,5 s y los últimos 0,5 s. Se minimizó
 el residuo complejo de par con el polo de motor de 48 ms y el retardo adicional a
 0 ms. Esta estimación conjunta usa tres ensayos y pondera el error en par.

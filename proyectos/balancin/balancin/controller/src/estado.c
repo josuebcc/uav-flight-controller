@@ -11,6 +11,7 @@
 #include "estado.h"
 
 #include "Fusion.h"      /* orientación (AHRS) y corrección del bias del giroscopio */
+#include "filtro.h"
 #include "icm-42688.h"   /* driver de la IMU */
 #include "spi_driver.h"  /* lectura y escritura por SPI3 que usa el driver */
 #include "stm32f4xx.h"   /* __disable_irq() y __enable_irq() */
@@ -26,6 +27,8 @@ static icm42688_t imu;               /* sensor: funciones de bus y WHO_AM_I */
 static FusionAhrs imu_ahrs;          /* filtro de orientación de Fusion */
 static FusionBias imu_gyro_bias;     /* desvío del giroscopio en reposo */
 static icm42688_scaled_t imu_medida; /* última muestra leída, en g y °/s */
+static filtro_t filtro_acel[3];
+static bool filtro_acel_listo;
 
 /* Estado --------------------------------------------------------------------*/
 static estado_t estado; /* último estado; se copia con las interrupciones desactivadas */
@@ -50,10 +53,40 @@ static void iniciar_actitud(void)
   bias_settings.sampleRate = settings.sampleRate;    /* Hz */
   FusionBiasInitialise(&imu_gyro_bias);
   FusionBiasSetSettings(&imu_gyro_bias, &bias_settings);
+
+  if (ESTADO_ACEL_CORTE_HZ > 0U)
+  {
+    for (unsigned int eje = 0; eje < 3; eje++)
+    {
+      filtro_paso_bajo_init(&filtro_acel[eje], ESTADO_ACEL_CORTE_HZ, 1.0f / ICM42688_ODR_HZ, 2);
+    }
+    filtro_acel_listo = false;
+  }
 }
 
-/* Actualiza Fusion con la última muestra. Devuelve el giroscopio sin bias. */
-static FusionVector actualizar_actitud(void)
+static FusionVector filtrar_acelerometro(FusionVector medida)
+{
+  if (ESTADO_ACEL_CORTE_HZ == 0U)
+  {
+    return medida;
+  }
+  for (unsigned int eje = 0; eje < 3; eje++)
+  {
+    if (filtro_acel_listo)
+    {
+      medida.array[eje] = filtro_actualizar(&filtro_acel[eje], medida.array[eje]);
+    }
+    else
+    {
+      filtro_reiniciar(&filtro_acel[eje], medida.array[eje]);
+    }
+  }
+  filtro_acel_listo = true;
+  return medida;
+}
+
+/* Actualiza Fusion y conserva las medidas de entrada para la Blackbox. */
+static estado_t actualizar_actitud(void)
 {
   /* Muestra en el formato de Fusion: */
   const FusionVector acelerometro_sensor = {.axis = {  /* g */
@@ -69,8 +102,25 @@ static FusionVector actualizar_actitud(void)
 
   /* Bias y orientación (periodo fijo, 1 / ICM42688_ODR_HZ): */
   const FusionVector giroscopio_corregido = FusionBiasUpdate(&imu_gyro_bias, giroscopio);
-  FusionAhrsUpdateNoMagnetometer(&imu_ahrs, giroscopio_corregido, acelerometro);
-  return giroscopio_corregido;
+  FusionAhrsUpdateNoMagnetometer(&imu_ahrs, giroscopio_corregido, filtrar_acelerometro(acelerometro));
+  const FusionEuler euler = FusionQuaternionToEuler(FusionAhrsGetQuaternion(&imu_ahrs));
+  const FusionAhrsInternalStates internos = FusionAhrsGetInternalStates(&imu_ahrs);
+  const FusionAhrsFlags flags = FusionAhrsGetFlags(&imu_ahrs);
+  return (estado_t){
+    .roll = FusionDegreesToRadians(euler.angle.roll),
+    .pitch = FusionDegreesToRadians(euler.angle.pitch),
+    .yaw = FusionDegreesToRadians(euler.angle.yaw),
+    .p = FusionDegreesToRadians(giroscopio_corregido.axis.x),
+    .q = FusionDegreesToRadians(giroscopio_corregido.axis.y),
+    .r = FusionDegreesToRadians(giroscopio_corregido.axis.z),
+    .acel_g = {acelerometro.axis.x, acelerometro.axis.y, acelerometro.axis.z},
+    .giro_dps = {giroscopio.axis.x, giroscopio.axis.y, giroscopio.axis.z},
+    .error_acc_deg = internos.accelerationError,
+    .flags_fusion = (flags.startup ? 1U << 0 : 0U) |
+                    (internos.accelerometerIgnored ? 1U << 1 : 0U) |
+                    (flags.accelerationRecovery ? 1U << 2 : 0U) |
+                    (flags.overrangeRecovery ? 1U << 3 : 0U),
+  };
 }
 
 /* Funciones públicas --------------------------------------------------------*/
@@ -91,18 +141,12 @@ int estado_init(void)
 /* Llamar desde la interrupción de dato listo de la IMU. */
 void estado_actualizar(void)
 {
-  (void)icm42688_read_scaled(&imu, &imu_medida);
+  if (icm42688_read_scaled(&imu, &imu_medida) != ICM42688_OK)
+  {
+    return;
+  }
 
-  const FusionVector giroscopio = actualizar_actitud();
-  const FusionEuler euler = FusionQuaternionToEuler(FusionAhrsGetQuaternion(&imu_ahrs));
-  const estado_t nuevo = {
-    .roll = FusionDegreesToRadians(euler.angle.roll),
-    .pitch = FusionDegreesToRadians(euler.angle.pitch),
-    .yaw = FusionDegreesToRadians(euler.angle.yaw),
-    .p = FusionDegreesToRadians(giroscopio.axis.x),
-    .q = FusionDegreesToRadians(giroscopio.axis.y),
-    .r = FusionDegreesToRadians(giroscopio.axis.z),
-  };
+  const estado_t nuevo = actualizar_actitud();
 
   __disable_irq();
   estado = nuevo;

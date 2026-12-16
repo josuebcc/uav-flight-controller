@@ -7,6 +7,10 @@
 #ifndef ESTADO_H
 #define ESTADO_H
 
+#include <stdint.h>
+
+#define ESTADO_ACEL_CORTE_HZ 15U /* paso bajo antes de Fusion; 0 usa la medida directa */
+
 /* Ejes como Quan Quan. Cuerpo FRD: X hacia la flecha, Y a la derecha, Z abajo.
  * Tierra NED. Ángulos de Euler ZYX (yaw, pitch, roll).
  * Positivos: roll = lado derecho abajo, pitch = morro arriba, yaw = giro a la
@@ -22,6 +26,10 @@ typedef struct {
     float p;
     float q;
     float r;
+    float acel_g[3];   /* acelerómetro en FRD antes del procesamiento de Fusion */
+    float giro_dps[3]; /* giróscopo en FRD antes de corregir el sesgo */
+    float error_acc_deg;
+    uint8_t flags_fusion; /* arranque, rechazo del acelerómetro y recuperaciones */
 } estado_t;
 
 /* Inicializa IMU, Fusion y bias y activa la interrupción de dato listo de la

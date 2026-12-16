@@ -1,10 +1,10 @@
 # Validación de la Blackbox de las 20:38
 
-[Captura Blackbox](../../monitor_en_directo/datos/2026-12-15_20-38-00_balancin_blackbox.csv) · [Gráfica](2026-12-15_20-38-00_balancin_blackbox_validacion.png) · [Caída libre](2026-12-15_cm_bajo.md)
+[Captura Blackbox](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-38-00_balancin_blackbox.csv) · [Gráfica](2026-12-15_20-38-00_balancin_blackbox_validacion.png) · [Caída libre](2026-12-15_cm_bajo.md)
 
 La captura tiene 80.000 muestras armadas en 79,10 s, con un intervalo
 mediano de 0,989 ms. Contiene las cuatro referencias senoidales del
-[ensayo de las 20:35](../../monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv).
+[ensayo de las 20:35](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv).
 El roll de ambos registros coincide con una diferencia RMS de 0,011°
 al alinearlos 2,343 s. Se usaron las marcas de frecuencia del CSV Bluetooth
 para delimitar los tramos y las señales de la Blackbox para todos los ajustes.

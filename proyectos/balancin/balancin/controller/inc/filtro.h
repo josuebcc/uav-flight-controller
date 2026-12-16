@@ -54,7 +54,7 @@ void filtro_notch_init(filtro_t *f, float f_0, float q, float h);
 /* Recalcula los coeficientes para una nueva f_0 (Hz) sin borrar los estados. */
 void filtro_notch_set_freq(filtro_t *f, float f_0);
 
-/* Centra el notch en RPM/60 (Hz) suavizado; por debajo del mínimo lo aparca en NOTCH_F0_INICIAL. */
-void filtro_notch_actualizar_rpm(filtro_t *n, filtro_t *suavizador, float rpm);
+/* Centra el notch en RPM/60 y devuelve la frecuencia objetivo suavizada (Hz). */
+float filtro_notch_actualizar_rpm(filtro_t *n, filtro_t *suavizador, float rpm);
 
 #endif /* FILTRO_H */

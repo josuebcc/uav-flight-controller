@@ -39,5 +39,12 @@ python scripts/monitor_en_directo/monitor_balancin.py
    guarda el archivo `_balancin_blackbox.csv`.
 
 Cada captura dura hasta 80 segundos. **Preparar** una nueva sustituye la anterior en
-la placa. El registro guarda el giro antes de los notch y el paso bajo, junto con
-las últimas RPM recibidas de cada motor. [Almacenamiento y formato](balancin/README.md#blackbox-a-1-khz)
+la placa. El ensayo de IMU registra los seis ejes antes del filtrado software
+(`gx_dps`, `gy_dps`, `gz_dps`, `ax_g`, `ay_g`, `az_g`), junto con `roll_deg`, estado
+de armado, últimas RPM de M1 y M3, y diagnóstico de Fusion (`acc_err_deg`,
+`acc_ignorado`, `acc_recuperacion`, `fusion_arranque` y `giro_recuperacion`).
+Las señales comparten el mismo tiempo de muestra. [Almacenamiento y formato](balancin/README.md#blackbox-a-1-khz)
+
+El paso bajo del giro para la D usa 25 Hz. El filtro del acelerómetro que entra
+en Fusion usa 15 Hz y el monitor incluye el ajuste en el nombre del CSV.
+[Resultados y memoria del ensayo](scripts/monitor_en_directo/resultados/README.md)

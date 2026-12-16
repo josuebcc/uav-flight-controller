@@ -62,7 +62,7 @@ el mezclador opera de 800 a 1040 DShot y limita $|\tau_{\mathrm{ref}}|$ a 0,205 
 
 Para el PID del firmware, la referencia entra por $\beta K_p + K_i/s$ y la medida
 por $K_p+K_i/s+K_d s\,H_f(s)$, donde $H_f(s)=1/(1+\sqrt{2}\,T_f s+T_f^2 s^2)$ es el paso bajo
-Butterworth de 2.º orden con $T_f=(2\pi\,15\,\mathrm{Hz})^{-1}$ (o $1/(1+T_f s)$ en 1.er orden).
+Butterworth de 2.º orden con $T_f=(2\pi\,25\,\mathrm{Hz})^{-1}$ (o $1/(1+T_f s)$ en 1.er orden).
 El polinomio característico continuo con el filtro de 2.º orden, sin saturación ni retardo puro, es
 
 $$

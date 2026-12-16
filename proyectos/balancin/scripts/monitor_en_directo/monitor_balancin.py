@@ -93,6 +93,9 @@ class DescargarBlackboxUSB(QtCore.QThread):
                     enlace, self.progreso.emit, self.isInterruptionRequested, self.esperado,
                 )
             if not self.isInterruptionRequested():
+                if descarga.etiqueta:
+                    base = self.ruta.stem.removesuffix("_balancin_blackbox")
+                    self.ruta = self.ruta.with_name(f"{base}_{descarga.etiqueta}_balancin_blackbox.csv")
                 descarga.guardar_csv(self.ruta)
         except (OSError, ValueError) as error:
             self.error = error
@@ -546,7 +549,7 @@ class Monitor(QtWidgets.QMainWindow):
         trabajo.deleteLater()
 
     def ruta_blackbox(self):
-        return CARPETA_DATOS / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_balancin_blackbox.csv"
+        return CARPETA_DATOS / f"{datetime.now():%Y-%m-%d_%H-%M-%S-%f}_balancin_blackbox.csv"
 
     def mostrar_captura_guardada(self, ruta, perdidas):
         detalle = f" ({perdidas} muestras perdidas)" if perdidas else ""
@@ -558,9 +561,9 @@ class Monitor(QtWidgets.QMainWindow):
             self.enviar("bb status")
 
     def leer_blackbox(self, linea):
-        campos = linea.split(maxsplit=5)
-        if len(campos) == 6 and campos[1] == "STATUS":
-            _, _, estado, muestras, _, crc = campos
+        campos = linea.split()
+        if len(campos) in (6, 7, 8) and campos[1] == "STATUS":
+            _, _, estado, muestras, _, crc = campos[:6]
             datos = {
                 "sin_flash": "flash no detectada", "vacia": "sin captura",
                 "comprobando": "comprobando memoria", "borrando": "preparando memoria",

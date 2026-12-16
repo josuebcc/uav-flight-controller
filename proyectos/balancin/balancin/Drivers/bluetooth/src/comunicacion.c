@@ -4,14 +4,12 @@
 #include "control.h"
 #include "estado.h"
 #include "main.h"
-#include "motors.h"
-#include <stdio.h>
+#include "telemetria.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define PERIODO_TEL_MS 10U    /* línea T a 100 Hz: ~60 B, ~58 % de 115200 8E1 */
 #define LIMITE_LATIDO_MS 500U /* sin "hb" durante este tiempo: se paran los motores */
-#define RAD_A_GRADOS 57.29577951f
 #define GRADOS_A_RAD 0.0174532925f
 #define MAX_ORDEN 64U
 #define COLA 256U             /* potencia de 2; ~22 ms de bytes seguidos a 115200 */
@@ -41,14 +39,14 @@ static void orden_blackbox(const char *orden)
 {
     if (strcmp(orden, "prepare") == 0)
     {
-        if (!control_leer().armado)
+        if (!control_armado())
         {
             blackbox_preparar();
         }
     }
     else if (strcmp(orden, "start") == 0)
     {
-        blackbox_empezar();
+        blackbox_empezar(ESTADO_ACEL_CORTE_HZ);
     }
     else if (strcmp(orden, "stop") == 0)
     {
@@ -184,16 +182,14 @@ static void enviar(const char *texto, int n)
     }
 }
 
-/* Bucle principal: órdenes recibidas, failsafe del enlace y telemetría.
- *   "T <t ms> <arm> <roll> <pitch> <yaw> <p> <ref> <tau> <rpm M1> <rpm M3>"
- *     cada PERIODO_TEL_MS; ángulos en °, p en °/s, tau en N·m.
+/* Bucle principal: órdenes recibidas, failsafe del enlace y envío de telemetría.
  * El envío de una línea T bloquea ~6 ms; el control no se entera porque corre en la
  * interrupción del giróscopo. */
 void comunicacion_atender(void)
 {
     recibir();
     const uint32_t ahora = HAL_GetTick();
-    if (ahora - ultimo_latido >= LIMITE_LATIDO_MS && control_leer().armado)
+    if (ahora - ultimo_latido >= LIMITE_LATIDO_MS && control_armado())
     {
         control_onoff(0); /* enlace Bluetooth caído */
         blackbox_detener();
@@ -208,13 +204,6 @@ void comunicacion_atender(void)
     }
     ultimo_tel = ahora;
 
-    const control_tel_t c = control_leer();
-    const estado_t e = estado_leer();
-    const float rpm_m1 = motors_rpm_telemetria(1);
-    const float rpm_m3 = motors_rpm_telemetria(3);
     char texto[96];
-    enviar(texto, snprintf(texto, sizeof(texto), "T %lu %d %.2f %.2f %.2f %.2f %.2f %.4f %.0f %.0f\n",
-        (unsigned long)c.t_ms, c.armado ? 1 : 0,
-        c.roll * RAD_A_GRADOS, e.pitch * RAD_A_GRADOS, e.yaw * RAD_A_GRADOS, c.rolldot * RAD_A_GRADOS,
-        c.roll_ref * RAD_A_GRADOS, c.tau_ref, rpm_m1, rpm_m3));
+    enviar(texto, telemetria_formatear_bluetooth(texto, sizeof(texto)));
 }

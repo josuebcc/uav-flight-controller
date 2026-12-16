@@ -103,7 +103,7 @@ void filtro_notch_init(filtro_t *f, float f_0, float q, float h)
   filtro_reiniciar(f, 0.0f);
 }
 
-void filtro_notch_actualizar_rpm(filtro_t *n, filtro_t *suavizador, float rpm)
+float filtro_notch_actualizar_rpm(filtro_t *n, filtro_t *suavizador, float rpm)
 {
   float f_obj = rpm / 60.0f;
   if (f_obj < NOTCH_F_MIN)
@@ -119,4 +119,5 @@ void filtro_notch_actualizar_rpm(filtro_t *n, filtro_t *suavizador, float rpm)
   {
     filtro_notch_set_freq(n, f_suave);
   }
+  return f_suave;
 }

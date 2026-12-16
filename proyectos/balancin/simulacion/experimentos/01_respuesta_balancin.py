@@ -34,7 +34,7 @@ planta_lineal = BalancinLineal(**parametros)
 # ---------------------------------------------------------------- PID del firmware
 KP, KI, KD, BETA = 0.1907, 0.1418, 0.0333, 0.354
 DU_MAX = 120       # margen de DShot alrededor de u₀
-F_C = 15.0         # frecuencia de corte del filtro de θ̇ [Hz]
+F_C = 25.0         # frecuencia de corte del filtro de θ̇ [Hz]
 ORDEN_FILTRO = 2   # orden del filtro paso bajo de θ̇ (1 o 2: Butterworth)
 
 r, K_u = planta_real.r, planta_real.K_u

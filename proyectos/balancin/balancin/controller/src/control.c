@@ -16,12 +16,12 @@
 /* Includes ------------------------------------------------------------------*/
 #include "control.h"
 
-#include "blackbox.h"
 #include "estado.h" /* estado_leer(): roll y p */
 #include "filtro.h" /* notch por RPM y paso bajo de la velocidad */
-#include "main.h"   /* HAL_GetTick() */
+#include "main.h"   /* GYRO_INT_EXTI_IRQn */
 #include "motors.h" /* motors_set_all(), motors_stop() */
 #include "pid.h"
+#include "telemetria.h"
 #include <math.h>   /* fabsf(), fminf(), fmaxf(), sqrtf() */
 
 /* Planta (parámetros medidos) -----------------------------------------------*/
@@ -39,7 +39,7 @@
 
 
 /* Configuración de Filtros --------------------------------------------------*/
-#define F_C           15.0f /* corte del filtro de la velocidad (Hz), como en la simulación */
+#define F_C           25.0f /* corte del filtro de la velocidad (Hz), como en la simulación */
 #define ORDEN_FILTRO  2     /* orden del paso bajo de la velocidad (1 o 2: Butterworth) */
 #define H             1e-3f /* periodo del lazo (s): la IMU va a 1 kHz */
 #define NOTCH_Q       5.0f  /* factor de calidad del notch por motor */
@@ -61,7 +61,7 @@ static pid_ctrl_t pid;
 #define BETA 0.354f
 
 static volatile float roll_ref; /* referencia roll (rad) */
-static control_tel_t tel;       /* último paso, para la telemetría (incluye tel.armado) */
+static volatile bool armado;   /* el lazo manda los motores */
 
 /* Funciones internas --------------------------------------------------------*/
 
@@ -88,7 +88,7 @@ void control_init(void)
   filtro_reiniciar(&filtro_f_m3, NOTCH_F0_INICIAL);
   filtro_paso_bajo_init(&filtro_rolldot, F_C, H, ORDEN_FILTRO);
 
-  tel = (control_tel_t){0};
+  armado = false;
   roll_ref = 0.0f;
 }
 
@@ -101,16 +101,15 @@ void control_paso(void)
   const float ref = roll_ref;     /* rad */
 
   /* 2. Paro de seguridad (queda apagado hasta otra orden "a"): */
-  if (tel.armado && fabsf(roll) > ROLL_PARO)
+  if (armado && fabsf(roll) > ROLL_PARO)
   {
-    tel.armado = false;
+    armado = false;
     motors_stop();
   }
 
   /* 3. Filtrado de velocidad, PID y mixer: */
   const float rpm_m1 = motors_rpm(1);
   const float rpm_m3 = motors_rpm(3);
-  blackbox_actualizar_rpm(rpm_m1, rpm_m3);
 
   filtro_notch_actualizar_rpm(&notch_m1, &filtro_f_m1, rpm_m1);
   filtro_notch_actualizar_rpm(&notch_m3, &filtro_f_m3, rpm_m3);
@@ -119,30 +118,15 @@ void control_paso(void)
   const float rolldot_f = filtro_actualizar(&filtro_rolldot, rolldot_n);
 
   float tau = 0.0f;
-  float u[2] = {0.0f, 0.0f}; /* consignas DShot: u[0] = M1, u[1] = M3 */
-
-  if (tel.armado)
+  if (armado)
   {
+    float u[2]; /* consignas DShot: u[0] = M1, u[1] = M3 */
     tau = pid_actualizar(&pid, ref, roll, rolldot_f); /* N·m, ya saturado */
     mixer(tau, u);
     motors_set_all(u[0], 0.0f, u[1], 0.0f);
   }
 
-  blackbox_muestrear(tel.armado, roll, rolldot, ref, tau);
-
-  /* 4. Telemetría: */
-  tel = (control_tel_t){
-    .t_ms = HAL_GetTick(),
-    .roll = roll,
-    .rolldot = rolldot_f,
-    .roll_ref = ref,
-    .tau_ref = tau,
-    .u1 = u[0],
-    .u3 = u[1],
-    .rpm1 = rpm_m1,
-    .rpm3 = rpm_m3,
-    .armado = tel.armado,
-  };
+  telemetria_muestrear(&estado, armado, rolldot_f, ref, tau, rpm_m1, rpm_m3);
 }
 
 void control_onoff(int onoff)
@@ -150,10 +134,10 @@ void control_onoff(int onoff)
   HAL_NVIC_DisableIRQ(GYRO_INT_EXTI_IRQn);
   if (onoff == 0)
   {
-    tel.armado = false;
+    armado = false;
     motors_stop();
   }
-  else if (!tel.armado)
+  else if (!armado)
   {
     const float p_actual = estado_leer().p;
     pid_reiniciar(&pid); /* integral a cero */
@@ -164,7 +148,7 @@ void control_onoff(int onoff)
     filtro_reiniciar(&filtro_f_m1, NOTCH_F0_INICIAL);
     filtro_reiniciar(&filtro_f_m3, NOTCH_F0_INICIAL);
     filtro_reiniciar(&filtro_rolldot, p_actual); /* filtro sin salto */
-    tel.armado = true;                           /* lo último: ya está todo listo */
+    armado = true;                             /* lo último: ya está todo listo */
   }
   HAL_NVIC_EnableIRQ(GYRO_INT_EXTI_IRQn);
 }
@@ -174,10 +158,7 @@ void control_set_referencia(float ref)
   roll_ref = fminf(fmaxf(ref, -ROLL_REF_MAX), ROLL_REF_MAX);
 }
 
-control_tel_t control_leer(void)
+bool control_armado(void)
 {
-  __disable_irq();
-  const control_tel_t copia = tel;
-  __enable_irq();
-  return copia;
+  return armado;
 }

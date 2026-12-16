@@ -90,22 +90,38 @@ La GEPRCF405 usa la flash W25Q128 por SPI2 (PB13/PB14/PB15, chip select PB12).
 El controlador de [`Drivers/blackbox`](Drivers/blackbox) adapta la identificación JEDEC, las
 lecturas, el borrado y la programación por páginas de SFUD. La adaptación usa STM32
 HAL para transmitir y consulta el bit BUSY desde el bucle principal.
-El firmware reserva los últimos 21 bloques de 64 KiB de la flash externa. Comprueba
+El firmware reserva los últimos 31 bloques de 64 KiB de la flash externa. Comprueba
 que estén vacíos o que lleven la marca de este firmware antes de preparar una captura.
+Las capturas del formato anterior siguen disponibles para descargar. Al preparar la
+primera captura nueva comprueba también que los 10 bloques adicionales estén vacíos.
 La ISR de la IMU encola las muestras en RAM y el bucle principal programa páginas sin
 esperar en la ISR. El borrado se prepara antes del ensayo con los motores parados.
 [Mapa GEPRCF405](https://support.betaflight.com/targets/GEPRCF405)
 
-Cada muestra ocupa 16 bytes en little endian. Contiene tiempo relativo en microsegundos
-con el bit 31 para el estado de armado, roll y referencia en centésimas de grado,
-velocidad cruda en décimas de grado/s, par pedido en décimas de mN·m y RPM de M1 y M3.
-Las RPM son las últimas recibidas de los ESC. El registro queda disponible después
-de terminarlo. El monitor descarga por USB CDC, valida el CRC de cada bloque y de la
-captura completa y guarda el CSV.
+El formato de diagnóstico de IMU ocupa 24 bytes por muestra, en little endian.
+Guarda el tiempo relativo en microsegundos con el bit 31 para el armado, el roll
+de Fusion en centésimas de grado, los tres ejes del giróscopo en décimas de grado/s
+y los tres del acelerómetro en milésimas de g. Las medidas están en los ejes FRD,
+antes del filtrado software y de la corrección del sesgo del giro. También guarda
+las últimas RPM válidas de M1 y M3 y una palabra de diagnóstico de Fusion. Sus
+12 bits inferiores contienen el error en décimas de grado y los cuatro superiores
+indican arranque, rechazo del acelerómetro, recuperación del acelerómetro y
+recuperación por sobrerango del giróscopo.
+
+El acelerómetro entra en Fusion tras un paso bajo Butterworth de segundo orden
+a 15 Hz. La cabecera de la captura conserva este ajuste y el monitor lo añade
+al nombre del CSV como `imu_acc_lp15hz`. Para la captura de referencia usa
+`imu_bruta`.
+
+El monitor reconoce también las capturas anteriores de 16 bytes y las de filtrado
+de roll de 24 bytes. Valida el CRC de cada bloque USB y de la captura completa
+antes de guardar el CSV.
 
 Por Bluetooth, `bb prepare` prepara el espacio con el PID en OFF, `bb start` y
 `bb stop` controlan el registro y `bb status` consulta su estado. Por USB, `bb status`
-consulta el estado y `bb read <offset>` descarga bloques de hasta 1440 bytes en Base64
+consulta el estado, incluido el tamaño de muestra y el identificador `imu` para
+el diagnóstico de IMU, y `bb read <offset>`
+descarga bloques de hasta 1440 bytes en Base64
 con los motores parados. [Uso desde el monitor](../README.md#grabación-a-1-khz)
 
 ## Interrupción de la IMU en STM32CubeMX

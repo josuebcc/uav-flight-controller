@@ -1,6 +1,6 @@
 # Ensayo por escalones del balancín
 
-[Captura Blackbox](../../monitor_en_directo/datos/2026-12-15_20-45-31_balancin_blackbox.csv) · [Gráfica del ensayo](2026-12-15_20-45-31_balancin_escalones.png) · [Identificación anterior](2026-12-15_blackbox_validacion.md)
+[Captura Blackbox](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-45-31_balancin_blackbox.csv) · [Gráfica del ensayo](2026-12-15_20-45-31_balancin_escalones.png) · [Identificación anterior](2026-12-15_blackbox_validacion.md)
 
 La Blackbox registró 39.955 muestras en 39,503 s, a unas 1.011 muestras/s.
 El control estuvo armado durante todo el registro. El intervalo mediano entre
@@ -51,8 +51,8 @@ actualizar los parámetros físicos.
 
 ## Estimación de referencia con tres ensayos senoidales
 
-La [Blackbox de las 20:38](../../monitor_en_directo/datos/2026-12-15_20-38-00_balancin_blackbox.csv)
-y el [CSV Bluetooth de las 20:35](../../monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv)
+La [Blackbox de las 20:38](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-38-00_balancin_blackbox.csv)
+y el [CSV Bluetooth de las 20:35](https://github.com/josuebcc/uav-flight-controller/blob/ff9f8da5cafcf8347aafcb7945b16e6e44b57d1c/proyectos/balancin/scripts/monitor_en_directo/datos/2026-12-15_20-35-04_balancin_ident.csv)
 son dos registros del mismo ensayo. Las trazas de roll alineadas tienen una
 diferencia RMS de 0,011° con un desplazamiento de 2,343 s. Se sustituyó la
 telemetría por su Blackbox en el ajuste conjunto, conservando tres ensayos
