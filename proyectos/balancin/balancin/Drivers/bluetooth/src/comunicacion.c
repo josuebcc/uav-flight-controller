@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PERIODO_TEL_MS 10U    /* línea T a 100 Hz: ~60 B, ~58 % de 115200 8E1 */
+#define PERIODO_TEL_MS 6U     /* línea R a unos 167 Hz */
 #define LIMITE_LATIDO_MS 500U /* sin "hb" durante este tiempo: se paran los motores */
 #define GRADOS_A_RAD 0.0174532925f
 #define MAX_ORDEN 64U
@@ -24,15 +24,13 @@ static char linea[MAX_ORDEN + 1U];     /* orden que se está juntando */
 static unsigned int longitud;
 static uint32_t ultimo_latido, ultimo_tel;
 static const char *estado_blackbox_enviado;
+static bool estado_blackbox_pendiente;
+static char texto_tx[96]; /* la UART lo usa hasta completar el envío */
 
-static void enviar(const char *texto, int n);
-
-static void enviar_estado_blackbox(void)
+static bool enviar(int n)
 {
-    const blackbox_estado_t bb = blackbox_estado();
-    char texto[96];
-    enviar(texto, blackbox_formatear_estado(texto, sizeof(texto)));
-    estado_blackbox_enviado = bb.estado;
+    return n > 0 && (size_t)n < sizeof(texto_tx) &&
+           HAL_UART_Transmit_IT(bluetooth, (const uint8_t *)texto_tx, (uint16_t)n) == HAL_OK;
 }
 
 static void orden_blackbox(const char *orden)
@@ -56,7 +54,7 @@ static void orden_blackbox(const char *orden)
     {
         return;
     }
-    enviar_estado_blackbox();
+    estado_blackbox_pendiente = true;
 }
 
 void comunicacion_iniciar(UART_HandleTypeDef *uart)
@@ -174,17 +172,7 @@ static void recibir(void)
     }
 }
 
-static void enviar(const char *texto, int n)
-{
-    if (n > 0 && n < 96)
-    {
-        HAL_UART_Transmit(bluetooth, (const uint8_t *)texto, (uint16_t)n, 20U);
-    }
-}
-
-/* Bucle principal: órdenes recibidas, failsafe del enlace y envío de telemetría.
- * El envío de una línea T bloquea ~6 ms; el control no se entera porque corre en la
- * interrupción del giróscopo. */
+/* La recepción y el failsafe se atienden también durante una transmisión. */
 void comunicacion_atender(void)
 {
     recibir();
@@ -194,16 +182,22 @@ void comunicacion_atender(void)
         control_onoff(0); /* enlace Bluetooth caído */
         blackbox_detener();
     }
-    if (blackbox_estado().estado != estado_blackbox_enviado)
-    {
-        enviar_estado_blackbox();
-    }
-    if (ahora - ultimo_tel < PERIODO_TEL_MS)
+    if (bluetooth->gState != HAL_UART_STATE_READY)
     {
         return;
     }
-    ultimo_tel = ahora;
-
-    char texto[96];
-    enviar(texto, telemetria_formatear_bluetooth(texto, sizeof(texto)));
+    const blackbox_estado_t bb = blackbox_estado();
+    if (estado_blackbox_pendiente || bb.estado != estado_blackbox_enviado)
+    {
+        if (enviar(blackbox_formatear_estado(texto_tx, sizeof(texto_tx))))
+        {
+            estado_blackbox_enviado = bb.estado;
+            estado_blackbox_pendiente = false;
+        }
+    }
+    else if (ahora - ultimo_tel >= PERIODO_TEL_MS &&
+             enviar(telemetria_formatear_bluetooth(texto_tx, sizeof(texto_tx))))
+    {
+        ultimo_tel = ahora;
+    }
 }

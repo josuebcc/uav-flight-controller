@@ -11,7 +11,7 @@ Balancín de actitud de un eje: el lazo de actitud del dron probado en banco.
 
 ## Monitor en directo
 
-El monitor muestra φ (roll), p, el par pedido y las RPM de M1 y M3. Permite parar los
+El monitor muestra φ (roll), su referencia y la velocidad angular p. Permite parar los
 motores y grabar la telemetría en un CSV. [Monitor](scripts/monitor_en_directo/monitor_balancin.py)
 
 Con el PID armado por Bluetooth, escribe una expresión en **Función de roll** y pulsa
@@ -20,7 +20,7 @@ está en grados, se envía a 50 Hz y se limita a ±20°. Por ejemplo, `5*sin(2*p
 genera una senoide, `8 if t < 2 else -8` un escalón y `5` mantiene 5°. **Parar función**
 vuelve a 0°.
 
-Para usar Bluetooth en Ubuntu, selecciona el HC-05 emparejado en la lista de puertos. El monitor recibe telemetría a 100 Hz y envía el latido necesario para el armado inalámbrico. [Configuración del firmware y flasheo](balancin/README.md#bluetooth)
+En Ubuntu, pulsa **Puerto serie BALANCIN-BT** en VS Code para crear `/dev/rfcomm0`. Si el monitor ya está abierto, actualiza la lista con **↻**, selecciona **BALANCIN-BT · /dev/rfcomm0** y pulsa **Conectar**. El monitor recibe telemetría cada 6 ms y envía el latido necesario para el armado. [Configuración del firmware y flasheo](balancin/README.md#bluetooth)
 
 Se usa el `.venv` común de la raíz del repositorio (ver el [README principal](../../README.md)).
 `requirements.txt` documenta las dependencias del monitor.
@@ -47,4 +47,3 @@ Las señales comparten el mismo tiempo de muestra. [Almacenamiento y formato](ba
 
 El paso bajo del giro para la D usa 25 Hz. El filtro del acelerómetro que entra
 en Fusion usa 15 Hz y el monitor incluye el ajuste en el nombre del CSV.
-[Resultados y memoria del ensayo](scripts/monitor_en_directo/resultados/README.md)

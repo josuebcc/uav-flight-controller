@@ -27,6 +27,8 @@ class Balancin:
         u0=920,            # u₀  [DShot]     consigna del punto de trabajo
         T0=2.49,           # T₀  [N]         empuje de cada motor en u₀ (medido)
         K_u=4.88e-3,       # K_u [N/DShot]   pendiente del empuje alrededor de u₀ (medida)
+        *,
+        par_seco=0.0,      # τ_c [N·m]       rozamiento seco en movimiento
     ):
         self.inercia = inercia
         self.b = b
@@ -36,6 +38,7 @@ class Balancin:
         self.u0 = u0
         self.T0 = T0
         self.K_u = K_u
+        self.par_seco = par_seco
 
     def empuje_estacionario(self, u):
         """Empuje [N] al que tiende cada motor con la consigna u (uno o varios)."""
@@ -50,7 +53,8 @@ class Balancin:
 
         # Suma de pares sobre la barra
         par_motores = self.r * (T3 - T1)
-        par_rozamiento = -self.b * theta_punto
+        # Aproxima el signo de la velocidad con una transición suave cerca de cero.
+        par_rozamiento = -self.b * theta_punto - self.par_seco * np.tanh(theta_punto / 0.005)
         par_gravedad = -self.mgd * np.sin(theta)
         par = par_motores + par_rozamiento + par_gravedad
 

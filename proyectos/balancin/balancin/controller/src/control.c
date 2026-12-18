@@ -54,11 +54,13 @@ static filtro_t filtro_rolldot; /* velocidad roll filtrada para la D */
 /* Control -------------------------------------------------------------------*/
 static pid_ctrl_t pid;
 
-#define KP   0.1907f
-#define KI   0.1418f
-#define KD   0.0333f
+/* Caída libre y ensayo estático con arandela: I estimada = 0,00671 kg·m².
+ * El cálculo de ganancias se reproduce en balancin_sim/control/ajuste_roll.py. */
+#define KP   0.06090f
+#define KI   0.10518f
+#define KD   0.03940f
 #define TT   sqrtf(KD / KI) /* tiempo de tracking del anti-windup (s) */
-#define BETA 0.354f
+#define BETA 0.57572f
 
 static volatile float roll_ref; /* referencia roll (rad) */
 static volatile bool armado;   /* el lazo manda los motores */
@@ -117,16 +119,15 @@ void control_paso(void)
   rolldot_n = filtro_actualizar(&notch_m3, rolldot_n);
   const float rolldot_f = filtro_actualizar(&filtro_rolldot, rolldot_n);
 
-  float tau = 0.0f;
   if (armado)
   {
     float u[2]; /* consignas DShot: u[0] = M1, u[1] = M3 */
-    tau = pid_actualizar(&pid, ref, roll, rolldot_f); /* N·m, ya saturado */
+    const float tau = pid_actualizar(&pid, ref, roll, rolldot_f); /* N·m, ya saturado */
     mixer(tau, u);
     motors_set_all(u[0], 0.0f, u[1], 0.0f);
   }
 
-  telemetria_muestrear(&estado, armado, rolldot_f, ref, tau, rpm_m1, rpm_m3);
+  telemetria_muestrear(&estado, armado, rolldot_f, ref, rpm_m1, rpm_m3);
 }
 
 void control_onoff(int onoff)

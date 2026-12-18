@@ -13,15 +13,23 @@ import control as ct
 import matplotlib.pyplot as plt
 import numpy as np
 
+from balancin_sim.control.ajuste_roll import (
+    B_SOBRE_I,
+    BETA,
+    INERCIA_ENSAYO,
+    KD,
+    KI,
+    KP,
+    MGD_ENSAYO,
+)
 from balancin_sim.dynamics import Balancin
 
 # ---------------------------------------------------------------- Ganancias del PID (entrada)
-KP, KI, KD, BETA = 0.1907, 0.1418, 0.0333, 0.354  # firmware a 920 DShot
 F_C = 25.0         # frecuencia de corte del filtro de θ̇ [Hz]
 ORDEN_FILTRO = 2   # orden del filtro paso bajo de θ̇ (1 o 2: Butterworth)
 
 # ---------------------------------------------------------------- Planta
-planta = Balancin()
+planta = Balancin(inercia=INERCIA_ENSAYO, b=B_SOBRE_I * INERCIA_ENSAYO, mgd=MGD_ENSAYO)
 Inercia, b_roz_eje, mgd, tau_m = planta.inercia, planta.b, planta.mgd, planta.tau_m
 T_f = 1 / (2 * np.pi * F_C)  # constante de tiempo del filtro [s]
 

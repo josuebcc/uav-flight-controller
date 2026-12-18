@@ -80,8 +80,45 @@ K_i=I\alpha\omega_n^3,\qquad
 K_d=I(2\zeta+\alpha)\omega_n-b.
 $$
 
-Los dos experimentos usan como punto de partida las ganancias históricas a 920 DShot
-$(K_p,K_i,K_d,\beta)=(0{,}1907,0{,}1418,0{,}0333,0{,}354)$.
-`02_polos_ceros.py` comprueba la planta y el lazo con motor y filtro.
-`01_respuesta_balancin.py` compara las respuestas lineal y no lineal a un escalón de 5°.
-Admite `--inercia`, `--b` y `--mgd` para usar los valores que salgan del ensayo.
+## Ensayo del PID con el centro de masas debajo del eje
+
+El ajuste usa $b/I=0{,}27\,\mathrm{s^{-1}}$ y $mgd/I=7{,}9\,\mathrm{s^{-2}}$, obtenidos
+con dos caídas libres de unos ±10°. La arandela de 6 g, colocada sobre el eje del
+motor a 0,175 m del pivote, desplazó el reposo 11°. Aproximando el brazo horizontal
+por $0{,}175\cos(11^\circ)$, el balance estático da $mgd\approx0{,}0530\,\mathrm{N\,m}$
+para el balancín sin la arandela de ensayo. De ahí se obtienen
+$I\approx0{,}00671\,\mathrm{kg\,m^2}$ y $b\approx0{,}00181\,\mathrm{N\,m\,s/rad}$.
+
+Con el motor de primer orden y aproximando $H_f(s)\approx1$ para asignar los polos,
+la función de transferencia de referencia a roll tiene numerador $\beta K_p s+K_i$
+y denominador
+
+$$
+D(s)=\tau_m I s^4+(I+\tau_m b)s^3+(b+\tau_m mgd+K_d)s^2+(mgd+K_p)s+K_i.
+$$
+
+Se iguala $D(s)/(\tau_m I)$ a $(s+p_4)(s+\alpha\omega_n)(s^2+2\zeta\omega_n s+\omega_n^2)$.
+El coeficiente de $s^3$ da $p_4=1/\tau_m+b/I-(2\zeta+\alpha)\omega_n$.
+Se conservan $\zeta=1$ y $\omega_n=3\,\mathrm{rad/s}$ del diseño inicial y se elige $\alpha=1$.
+Con $\tau_m=48\,\mathrm{ms}$ resulta $p_4=12{,}10\,\mathrm{s^{-1}}\ge4\omega_n$.
+El peso $\beta=K_i/(\alpha\omega_n K_p)$ compensa el polo $-\alpha\omega_n$ en la
+respuesta a la referencia de este modelo y los polos internos permanecen en la ecuación característica.
+
+Las ganancias del firmware son $(K_p,K_i,K_d,\beta)=(0{,}06090,0{,}10518,0{,}03940,0{,}57572)$.
+La comprobación de estabilidad incorpora el filtro del giro de 25 Hz del firmware.
+[Cálculo de ganancias](src/balancin_sim/control/ajuste_roll.py)
+
+`02_polos_ceros.py` comprueba polos y márgenes de estabilidad.
+`01_respuesta_balancin.py` compara los PID anterior y nuevo. El modelo no lineal incluye
+rozamiento seco, el mezclador, las consignas DShot enteras y la saturación del par.
+Admite `--inercia`, `--b`, `--mgd` y `--par-seco` para variar la planta con las ganancias
+del firmware fijas.
+
+Para grabar el escalón, arma con roll cerca de 0°, inicia el CSV del monitor y genera
+`3 if 2 <= t < 7 else 0`. Deja grabar unos 4 s después de volver a cero. Desde `simulacion/`,
+el comando superpone el roll y el giro medidos a la simulación con la referencia que
+se registró en el CSV.
+
+```bash
+python experimentos/01_respuesta_balancin.py --csv RUTA_CSV --salida comparacion.png
+```

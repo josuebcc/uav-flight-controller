@@ -22,13 +22,13 @@ El proyecto [`balancin.ioc`](balancin.ioc) registra STM32CubeMX `6.19.0` y el pa
 
 ## Telemetría por Bluetooth
 
-El firmware envía por el HC-05, armado o no, una línea `T` cada 10 ms (100 Hz):
+El firmware envía por el HC-05, armado o no, una línea `R` cada 6 ms (unos 167 Hz).
 
 ```text
-T <t ms> <arm 0|1> <roll °> <pitch °> <yaw °> <p °/s> <ref °> <tau N·m> <rpm M1> <rpm M3>
+R <t ms> <arm 0|1> <roll °> <p °/s> <ref °>
 ```
 
-La velocidad `p` de la línea `T` es la velocidad de giro ya filtrada (notch + paso bajo).
+La velocidad `p` es la velocidad de giro ya filtrada (notch + paso bajo).
 [API de estado](controller/inc/estado.h)
 
 La IMU está girada 180° respecto a la flecha de la placa (`CW180_DEG` en Betaflight). El estimador lo corrige con `FusionRemap`, de modo que los ejes del cuerpo son FRD, como en Quan Quan: X apunta hacia la flecha, Y hacia la derecha y Z hacia abajo. Fusion usa la convención NED y los ángulos de Euler ZYX. En Linux se puede leer la telemetría con `cat /dev/rfcomm0` tras pulsar **Puerto serie BALANCIN-BT**. [Estimador](controller/src/estado.c)
@@ -53,10 +53,6 @@ Los avisos por pin también figuran como comentarios en el archivo de texto.
 Los motores se numeran del 1 al 4 como los pads. `motors_rpm()` entrega la última
 velocidad mecánica recibida. [API DShot](controller/inc/motors.h)
 
-La línea `T` usa `-1` en la columna de cada motor si no llegó una lectura nueva
-de RPM desde el envío anterior. El monitor deja un hueco en esa gráfica y el
-notch conserva la última velocidad válida.
-
 Por Bluetooth, `1` enciende el control de roll (solo con un `hb` de hace menos de 500 ms), `0` lo apaga y para los motores y `r <grados>` fija la referencia de roll (saturada a ±20°). Por USB, `HELP` lista las órdenes disponibles.
 
 Para comprobar el giro, quita las hélices y usa un terminal serie por USB con el PID
@@ -76,7 +72,7 @@ Conecta la placa por USB con **BOOT** pulsado y lanza la tarea **Compilar y flas
 
 ## Bluetooth
 
-El HC-05 se conecta a USART3 en PC10 (TX) y PC11 (RX) a 115200 baudios, 8E1, y se alimenta de la LiPo. La recepción es por interrupción, byte a byte, a una cola de 256 B. Las órdenes se procesan en el bucle principal. La USART3 tiene prioridad 0, por encima del control, para que no se pierdan bytes. El monitor acepta el HC-05 emparejado con Ubuntu como puerto, recibe las líneas `T` a 100 Hz (~58 % del enlace) y envía las órdenes de control y de grabación. El botón **Puerto serie BALANCIN-BT** de VS Code enlaza el HC-05 como `/dev/rfcomm0` (con `sudo` la primera vez tras reiniciar el PC), para abrirlo con cualquier terminal serie.
+El HC-05 se conecta a USART3 en PC10 (TX) y PC11 (RX) a 115200 baudios, 8E1, y se alimenta de la LiPo. La recepción se hace por interrupción, byte a byte, a una cola de 256 B. La transmisión también usa interrupciones. El bucle principal sigue atendiendo las órdenes y la flash mientras se transmite. La USART3 tiene prioridad 0, por encima del control, para que no se pierdan bytes. El botón **Puerto serie BALANCIN-BT** de VS Code enlaza el HC-05 como `/dev/rfcomm0` (con `sudo` la primera vez tras reiniciar el PC). El monitor recibe las líneas `R` y envía las órdenes de control y de grabación.
 
 El monitor envía `hb` cada 100 ms mientras recibe telemetría reciente. El armado por Bluetooth requiere un latido reciente. Si pasan 500 ms sin latido, el firmware desarma y para los motores. El control queda desarmado hasta recibir otra orden `1` válida.
 

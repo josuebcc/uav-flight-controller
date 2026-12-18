@@ -1,5 +1,8 @@
-"""Punto de entrada para ejecutar el paquete como ``python3 monitor_en_directo/``."""
-import pathlib
-import runpy
+"""Permite ejecutar el monitor indicando su carpeta a Python."""
 
-runpy.run_path(pathlib.Path(__file__).with_name("monitor_balancin.py"), run_name="__main__")
+import sys
+
+from monitor_balancin import main
+
+if __name__ == "__main__":
+    sys.exit(main())

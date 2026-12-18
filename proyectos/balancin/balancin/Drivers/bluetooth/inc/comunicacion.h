@@ -6,7 +6,7 @@
 
 void comunicacion_iniciar(UART_HandleTypeDef *uart);
 /* Bluetooth (HC-05 en USART3): la interrupción guarda los bytes recibidos y
- * comunicacion_atender(), desde el bucle principal, procesa las órdenes y envía las líneas T. */
+ * comunicacion_atender() procesa órdenes y programa los envíos desde el bucle principal. */
 void comunicacion_atender(void);
 
 #endif /* COMUNICACION_H */
